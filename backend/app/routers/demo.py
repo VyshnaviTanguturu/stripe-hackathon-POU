@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from typing import Optional
 
+import stripe
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -24,12 +25,14 @@ def demo_status(db: Session = Depends(get_db)):
     """Get current demo state."""
     clock_id = _get_setting(db, "clock_acme")
     clock_time = None
+    clock_status = None
 
     if clock_id:
         try:
             client = stripe_for("B")
             clock = client.test_helpers.test_clocks.retrieve(clock_id)
             clock_time = datetime.fromtimestamp(clock.frozen_time, tz=timezone.utc).isoformat()
+            clock_status = clock.status
         except Exception:
             pass
 
@@ -38,6 +41,7 @@ def demo_status(db: Session = Depends(get_db)):
     return {
         "clock_id": clock_id,
         "clock_time": clock_time,
+        "clock_status": clock_status,
         "mode": tenant.mode if tenant else "observe",
     }
 
@@ -56,6 +60,13 @@ def advance_clock(req: AdvanceClockRequest, db: Session = Depends(get_db)):
 
     client = stripe_for("B")
     clock = client.test_helpers.test_clocks.retrieve(clock_id)
+    if clock.status == "advancing":
+        return {
+            "clock_id": clock_id,
+            "advanced_to": datetime.fromtimestamp(clock.frozen_time, tz=timezone.utc).isoformat(),
+            "status": "advancing",
+            "message": "Stripe is still processing the previous clock advance; wait until it is ready.",
+        }
     current = clock.frozen_time
 
     # Advance by months + hours
@@ -70,7 +81,17 @@ def advance_clock(req: AdvanceClockRequest, db: Session = Depends(get_db)):
     dt = dt + timedelta(hours=req.extra_hours)
 
     new_time = int(dt.timestamp())
-    client.test_helpers.test_clocks.advance(clock_id, params={"frozen_time": new_time})
+    try:
+        client.test_helpers.test_clocks.advance(clock_id, params={"frozen_time": new_time})
+    except stripe.error.RateLimitError as exc:
+        if "advancement underway" in str(exc).lower():
+            return {
+                "clock_id": clock_id,
+                "advanced_to": dt.isoformat(),
+                "status": "advancing",
+                "message": "Stripe is still processing the previous clock advance; wait until it is ready.",
+            }
+        raise HTTPException(status_code=502, detail=f"Stripe clock advance failed: {exc}")
     invalidate_clock_cache(clock_id)
 
     return {
@@ -84,6 +105,7 @@ def advance_clock(req: AdvanceClockRequest, db: Session = Depends(get_db)):
 def use_dispute_card(db: Session = Depends(get_db)):
     """Switch Acme to the product-not-received dispute test card."""
     cus_acme = _get_setting(db, "cus_acme")
+    sub_acme = _get_setting(db, "sub_acme")
     if not cus_acme:
         raise HTTPException(404, "Acme customer not found")
 
@@ -91,13 +113,44 @@ def use_dispute_card(db: Session = Depends(get_db)):
     try:
         pm = client.payment_methods.create(params={
             "type": "card",
-            "card": {"token": "tok_createDispute"},
+            "card": {"token": "tok_createDisputeProductNotReceived"},
         })
         client.payment_methods.attach(pm.id, params={"customer": cus_acme})
         client.customers.update(cus_acme, params={
             "invoice_settings": {"default_payment_method": pm.id},
         })
-        return {"status": "ok", "payment_method": pm.id, "card": "dispute_product_not_received"}
+        if sub_acme:
+            client.subscriptions.update(sub_acme, params={
+                "default_payment_method": pm.id,
+            })
+        return {"status": "ok", "payment_method": pm.id, "card": "product_not_received"}
+    except Exception as e:
+        raise HTTPException(500, str(e))
+
+
+@router.post("/use-fraud-dispute-card")
+def use_fraud_dispute_card(db: Session = Depends(get_db)):
+    """Switch Acme to the fraud (CE3-eligible) dispute test card."""
+    cus_acme = _get_setting(db, "cus_acme")
+    sub_acme = _get_setting(db, "sub_acme")
+    if not cus_acme:
+        raise HTTPException(404, "Acme customer not found")
+
+    client = stripe_for("B")
+    try:
+        pm = client.payment_methods.create(params={
+            "type": "card",
+            "card": {"token": "tok_createDisputeFraudulent"},
+        })
+        client.payment_methods.attach(pm.id, params={"customer": cus_acme})
+        client.customers.update(cus_acme, params={
+            "invoice_settings": {"default_payment_method": pm.id},
+        })
+        if sub_acme:
+            client.subscriptions.update(sub_acme, params={
+                "default_payment_method": pm.id,
+            })
+        return {"status": "ok", "payment_method": pm.id, "card": "fraudulent"}
     except Exception as e:
         raise HTTPException(500, str(e))
 
@@ -106,6 +159,7 @@ def use_dispute_card(db: Session = Depends(get_db)):
 def use_normal_card(db: Session = Depends(get_db)):
     """Switch Acme back to a normal card."""
     cus_acme = _get_setting(db, "cus_acme")
+    sub_acme = _get_setting(db, "sub_acme")
     if not cus_acme:
         raise HTTPException(404, "Acme customer not found")
 
@@ -119,6 +173,10 @@ def use_normal_card(db: Session = Depends(get_db)):
         client.customers.update(cus_acme, params={
             "invoice_settings": {"default_payment_method": pm.id},
         })
+        if sub_acme:
+            client.subscriptions.update(sub_acme, params={
+                "default_payment_method": pm.id,
+            })
         return {"status": "ok", "payment_method": pm.id}
     except Exception as e:
         raise HTTPException(500, str(e))
@@ -301,3 +359,21 @@ def clear_ai_cache(db: Session = Depends(get_db)):
     count = db.query(AiCache).delete()
     db.commit()
     return {"deleted": count}
+
+
+@router.post("/link-disputes")
+def link_disputes(db: Session = Depends(get_db)):
+    """Link disputes to receipts by matching buyer_id + amount_cents."""
+    from app.models import Dispute, Receipt
+    disputes = db.query(Dispute).filter(Dispute.receipt_id == None).all()
+    linked = []
+    for d in disputes:
+        receipt = db.query(Receipt).filter(
+            Receipt.buyer_id == d.buyer_id,
+            Receipt.amount_cents == d.amount_cents,
+        ).first()
+        if receipt:
+            d.receipt_id = receipt.id
+            linked.append({"dispute": d.id, "receipt": receipt.id})
+    db.commit()
+    return {"linked": linked, "count": len(linked)}

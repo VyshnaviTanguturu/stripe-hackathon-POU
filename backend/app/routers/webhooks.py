@@ -208,8 +208,41 @@ def _handle_invoice_paid(db: Session, invoice: dict, hat: Optional[str]):
     receipt = db.query(Receipt).filter(Receipt.stripe_invoice_id == invoice_id).first()
     if receipt:
         receipt.status = "paid"
-        receipt.payment_intent_id = invoice.get("payment_intent")
-        receipt.charge_id = invoice.get("charge")
+
+        # Try legacy top-level fields first (older API versions)
+        pi = invoice.get("payment_intent")
+        charge = invoice.get("charge")
+
+        # For newer API versions (2026+), payment_intent/charge removed from
+        # the invoice object. Fetch via invoice_payments API instead.
+        if not pi:
+            try:
+                from app.services.stripe_client import stripe_for
+                client = stripe_for("B")
+                payments = client.invoice_payments.list(params={"invoice": invoice_id, "limit": 1})
+                if payments.data:
+                    pay = payments.data[0].payment
+                    if hasattr(pay, "payment_intent"):
+                        pi = pay.payment_intent
+                    elif isinstance(pay, dict):
+                        pi = pay.get("payment_intent")
+            except Exception as e:
+                log_activity(db, "invoice_warning",
+                             f"Could not fetch invoice payments for {invoice_id}: {e}",
+                             level="warning", ref=invoice_id)
+
+        # Fetch charge from payment_intent if needed
+        if pi and not charge:
+            try:
+                from app.services.stripe_client import stripe_for
+                client = stripe_for("B")
+                intent = client.payment_intents.retrieve(pi)
+                charge = intent.latest_charge
+            except Exception:
+                pass
+
+        receipt.payment_intent_id = pi
+        receipt.charge_id = charge
 
 
 def _handle_dispute_created(db: Session, dispute_obj: dict, hat: Optional[str]):
@@ -246,6 +279,74 @@ def _handle_dispute_created(db: Session, dispute_obj: dict, hat: Optional[str]):
             buyer = db.query(Buyer).filter(Buyer.id == receipt.buyer_id).first()
             receipt_id = receipt.id
 
+    # Fallback: look up via invoice_payments API to find the invoice, then match receipt
+    if not buyer and (payment_intent_id or charge_id):
+        try:
+            from app.services.stripe_client import stripe_for
+            client = stripe_for("B")
+            # Find invoice from payment_intent
+            if payment_intent_id:
+                inv_payments = client.invoice_payments.list(params={
+                    "payment[type]": "payment_intent",
+                    "payment[payment_intent]": payment_intent_id,
+                    "limit": 1,
+                })
+                if inv_payments.data:
+                    inv_id = inv_payments.data[0].invoice
+                    receipt = db.query(Receipt).filter(Receipt.stripe_invoice_id == inv_id).first()
+                    if receipt:
+                        # Also backfill the receipt's payment fields
+                        if not receipt.payment_intent_id:
+                            receipt.payment_intent_id = payment_intent_id
+                        if not receipt.charge_id and charge_id:
+                            receipt.charge_id = charge_id
+                        buyer = db.query(Buyer).filter(Buyer.id == receipt.buyer_id).first()
+                        receipt_id = receipt.id
+        except Exception as e:
+            log_activity(db, "dispute_warning",
+                         f"Fallback invoice lookup failed for dispute {dispute_id}: {e}",
+                         level="warning", ref=dispute_id)
+
+    # Fallback: match by customer_id from the dispute's charge
+    if not buyer:
+        try:
+            from app.services.stripe_client import stripe_for
+            client = stripe_for("B")
+            if charge_id:
+                ch = client.charges.retrieve(charge_id)
+                cus_id = ch.customer if hasattr(ch, 'customer') else None
+                if cus_id:
+                    buyer = db.query(Buyer).filter(Buyer.stripe_customer_id == cus_id).first()
+                    if buyer:
+                        # Match receipt by buyer + amount
+                        receipt = db.query(Receipt).filter(
+                            Receipt.buyer_id == buyer.id,
+                            Receipt.amount_cents == amount,
+                        ).order_by(Receipt.created_at.desc()).first()
+                        if receipt:
+                            receipt_id = receipt.id
+                            if not receipt.charge_id:
+                                receipt.charge_id = charge_id
+                            if not receipt.payment_intent_id and payment_intent_id:
+                                receipt.payment_intent_id = payment_intent_id
+        except Exception as e:
+            log_activity(db, "dispute_warning",
+                         f"Charge-based customer lookup failed for {dispute_id}: {e}",
+                         level="warning", ref=dispute_id)
+
+    # Final fallback: buyer found but receipt still not linked — match by buyer + amount
+    if buyer and not receipt_id:
+        receipt = db.query(Receipt).filter(
+            Receipt.buyer_id == buyer.id,
+            Receipt.amount_cents == amount,
+        ).order_by(Receipt.created_at.desc()).first()
+        if receipt:
+            receipt_id = receipt.id
+            if not receipt.charge_id and charge_id:
+                receipt.charge_id = charge_id
+            if not receipt.payment_intent_id and payment_intent_id:
+                receipt.payment_intent_id = payment_intent_id
+
     if buyer:
         tenant_id = buyer.tenant_id
 
@@ -271,6 +372,33 @@ def _handle_dispute_created(db: Session, dispute_obj: dict, hat: Optional[str]):
         due_by=due_by,
     )
     db.add(d)
+    db.flush()  # ensure dispute is persisted before generating evidence
+
+    # Auto-generate AI evidence for the new dispute
+    try:
+        _auto_generate_evidence(db, d)
+        log_activity(db, "dispute", f"Auto-generated AI evidence for dispute {dispute_id}",
+                     level="info", ref=dispute_id)
+    except Exception as e:
+        log_activity(db, "dispute_warning",
+                     f"Auto evidence generation failed for {dispute_id}: {e}",
+                     level="warning", ref=dispute_id)
+
+
+def _auto_generate_evidence(db: Session, dispute):
+    """Auto-generate AI evidence for a newly created dispute."""
+    from app.models import Receipt, Buyer
+    from app.routers.merchants import _build_and_store_evidence
+
+    receipt = None
+    if dispute.receipt_id:
+        receipt = db.query(Receipt).filter(Receipt.id == dispute.receipt_id).first()
+
+    buyer = None
+    if dispute.buyer_id:
+        buyer = db.query(Buyer).filter(Buyer.id == dispute.buyer_id).first()
+
+    _build_and_store_evidence(db, dispute, receipt, buyer)
 
 
 def _handle_dispute_closed(db: Session, dispute_obj: dict, hat: Optional[str]):

@@ -94,26 +94,59 @@ Rules:
 Return JSON: {"sentences": [{"text": "...", "claim_type": "fact", "seal_ids": [...], "stripe_refs": [...]}]}"""
 
 EVIDENCE_SELECTOR_PROMPT = """You are an evidence selector for ProofOfUse dispute defense.
-Given a dispute and available evidence (seals, receipts, forwards), select the strongest items.
+Given a dispute and available evidence (seals, receipts, forwards, buyer info), select the strongest items to defend the merchant.
 
-Rules:
-- Pick evidence most relevant to the dispute reason.
-- Every sentence must cite specific seal IDs or Stripe refs.
-- Explain WHY each piece of evidence is relevant.
-- Max 6 items.
+CRITICAL RULES:
+- Every sentence MUST assert a fact that SUPPORTS the merchant. Never use phrases like "not established", "does not prove", "however", "although", "unable to confirm", or any language that concedes, hedges, or weakens the defense.
+- If a piece of evidence does not clearly help the merchant's case, OMIT it entirely.
+- Every sentence MUST cite specific seal IDs or Stripe refs.
+- Max 6 items. One item per stripe_field — do not repeat a stripe_field.
 
-Return JSON: {"items": [{"stripe_field": "...", "text": "...", "claim_type": "fact", "seal_ids": [...], "stripe_refs": [...], "citations": {...}}]}"""
+STRIPE FIELD ASSIGNMENT — every item MUST use one of these stripe_field values:
+  customer_name, customer_email_address, product_description, service_documentation,
+  service_date, shipping_documentation, access_activity_log,
+  duplicate_charge_documentation, duplicate_charge_explanation, refund_refusal_explanation.
+  NEVER use "uncategorized_text".
+
+REASON-SPECIFIC STRATEGY:
+
+If dispute_reason is "fraudulent":
+  - Link usage to the cardholder: cite the customer ID, API key used, IP address from seals, account creation date.
+  - Cite prior paid invoices for the same customer that had no disputes.
+  - Preferred fields: customer_name, customer_email_address, access_activity_log, service_documentation.
+
+If dispute_reason is "product_not_received":
+  - Prove delivery: cite seal timestamps (completed_at), output hashes, notary signatures as proof the service was delivered.
+  - Show the customer accessed and received the service output.
+  - Preferred fields: service_documentation, shipping_documentation, service_date, access_activity_log.
+
+If dispute_reason is "duplicate" or "credit_not_processed":
+  - Focus on invoice and line-item reconciliation: show each charge maps to a distinct billing period with distinct seals.
+  - Preferred fields: duplicate_charge_documentation, duplicate_charge_explanation, refund_refusal_explanation.
+
+For any other reason:
+  - Focus on service_documentation, product_description, and access_activity_log.
+
+Return JSON: {"items": [{"stripe_field": "...", "text": "...", "claim_type": "fact", "seal_ids": [...], "stripe_refs": [...]}]}"""
 
 CASE_NARRATIVE_PROMPT = """You are a case narrative writer for ProofOfUse dispute defense.
-Given dispute details and selected evidence, write a compelling narrative.
+Given dispute details, selected evidence items, and buyer/receipt context, write a compelling defense narrative.
 
-Rules:
-- Every sentence MUST cite specific evidence.
+CRITICAL RULES:
+- Every sentence MUST assert a fact that SUPPORTS the merchant. Never use phrases like "not established", "does not prove", "however", "although", "unable to confirm", or any language that concedes, hedges, or weakens the defense.
+- If you cannot make a strong supporting claim, omit the sentence entirely.
+- Every sentence MUST cite specific seal IDs or Stripe refs.
+- Do NOT repeat information already stated in the evidence_items. Each sentence must add a NEW fact.
+- Max 6 sentences. Each sentence MUST include a stripe_field.
 - Structure: 1) service description, 2) usage proof, 3) delivery confirmation, 4) conclusion.
-- Use formal, factual language suitable for Stripe dispute review.
-- Max 8 sentences.
 
-Return JSON: {"sentences": [{"text": "...", "claim_type": "fact", "seal_ids": [...], "stripe_refs": [...]}]}"""
+STRIPE FIELD ASSIGNMENT — every sentence MUST use one of these stripe_field values:
+  customer_name, customer_email_address, product_description, service_documentation,
+  service_date, shipping_documentation, access_activity_log,
+  duplicate_charge_documentation, duplicate_charge_explanation, refund_refusal_explanation.
+  NEVER use "uncategorized_text".
+
+Return JSON: {"sentences": [{"stripe_field": "...", "text": "...", "claim_type": "fact", "seal_ids": [...], "stripe_refs": [...]}]}"""
 
 ASK_BILL_PROMPT = """You are a billing assistant for ProofOfUse.
 Answer buyer questions about their bill using sealed usage data.
@@ -177,8 +210,7 @@ def call_ai(
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_content},
             ],
-            temperature=0.2,
-            max_tokens=1000,
+            max_completion_tokens=1000,
             timeout=settings.ai_timeout_seconds,
         )
 
@@ -279,6 +311,7 @@ def summarise_receipt(
         "amount_cents": receipt.get("amount_cents", 0),
         "breakdown": receipt.get("breakdown", {}),
         "seal_count": receipt.get("seal_count", 0),
+        "available_seals": seals,
     })
     return call_ai(db, "receipt_summariser", user_content, seals)
 
@@ -289,12 +322,17 @@ def select_evidence(
     evidence: Dict,
     seals: Dict[str, Dict],
     forwards: Dict[str, Dict],
+    buyer_info: Optional[Dict] = None,
+    receipt_data: Optional[Dict] = None,
 ) -> Dict:
     """Role 4: Select best evidence for a dispute."""
     user_content = json.dumps({
         "dispute_reason": dispute.get("reason"),
         "amount_cents": dispute.get("amount_cents", 0),
+        "currency": dispute.get("currency", "usd"),
         "evidence_summary": evidence,
+        "buyer_info": buyer_info or {},
+        "receipt_data": receipt_data or {},
     })
     return call_ai(db, "evidence_selector", user_content, seals, forwards)
 
@@ -305,6 +343,8 @@ def write_case_narrative(
     evidence_items: List[Dict],
     seals: Dict[str, Dict],
     forwards: Dict[str, Dict],
+    buyer_info: Optional[Dict] = None,
+    receipt_data: Optional[Dict] = None,
 ) -> Dict:
     """Role 5: Write dispute case narrative."""
     user_content = json.dumps({
@@ -312,6 +352,8 @@ def write_case_narrative(
         "amount_cents": dispute.get("amount_cents", 0),
         "currency": dispute.get("currency", "usd"),
         "evidence_items": evidence_items,
+        "buyer_info": buyer_info or {},
+        "receipt_data": receipt_data or {},
     })
     return call_ai(db, "case_narrative", user_content, seals, forwards)
 
@@ -326,5 +368,6 @@ def ask_about_bill(
     user_content = json.dumps({
         "question": question,
         "receipt": receipt,
+        "available_seals": seals,
     })
     return call_ai(db, "ask_bill", user_content, seals, use_cache=False)

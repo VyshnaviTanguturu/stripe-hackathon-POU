@@ -28,6 +28,7 @@ import { SlideIn } from "@/components/motion/SlideIn";
 interface DemoStatus {
   clock_id: string | null;
   clock_time: string | null;
+  clock_status: string | null;
   mode: string;
 }
 
@@ -88,7 +89,14 @@ export default function DemoPanel() {
   const useDisputeCard = useMutation({
     mutationFn: () =>
       apiFetch("/api/demo/use-dispute-card", { method: "POST" }),
-    onSuccess: () => toast.success("Switched to dispute card"),
+    onSuccess: () => toast.success("Switched to product-not-received dispute card"),
+    onError: (error: Error) => toast.error(`Failed: ${error.message}`),
+  });
+
+  const useFraudDisputeCard = useMutation({
+    mutationFn: () =>
+      apiFetch("/api/demo/use-fraud-dispute-card", { method: "POST" }),
+    onSuccess: () => toast.success("Switched to fraud dispute card"),
     onError: (error: Error) => toast.error(`Failed: ${error.message}`),
   });
 
@@ -327,11 +335,18 @@ export default function DemoPanel() {
               <span className="text-sm text-t-secondary">hours</span>
               <Button
                 onClick={() => advanceClock.mutate()}
-                disabled={advanceClock.isPending}
+                disabled={advanceClock.isPending || status?.clock_status === "advancing"}
               >
                 <Play className="w-4 h-4" />
-                {advanceClock.isPending ? "Advancing…" : "Advance clock"}
+                {advanceClock.isPending || status?.clock_status === "advancing"
+                  ? "Waiting for Stripe…"
+                  : "Advance clock"}
               </Button>
+              {status?.clock_status === "advancing" && (
+                <span className="text-xs text-warning">
+                  Previous advance is still processing. This usually takes a few seconds.
+                </span>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -345,23 +360,36 @@ export default function DemoPanel() {
               <CreditCard className="w-4 h-4" /> Payment Card
             </CardTitle>
           </CardHeader>
-          <CardContent>
-            <div className="flex gap-3">
+          <CardContent className="space-y-3">
+            <div className="flex gap-3 flex-wrap">
               <Button
                 variant="destructive"
                 onClick={() => useDisputeCard.mutate()}
                 disabled={useDisputeCard.isPending}
               >
-                Switch to dispute card
+                <CreditCard className="w-4 h-4" />
+                {useDisputeCard.isPending ? "Switching..." : "Product not received"}
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => useFraudDisputeCard.mutate()}
+                disabled={useFraudDisputeCard.isPending}
+              >
+                <CreditCard className="w-4 h-4" />
+                {useFraudDisputeCard.isPending ? "Switching..." : "Fraud dispute"}
               </Button>
               <Button
                 variant="secondary"
                 onClick={() => useNormalCard.mutate()}
                 disabled={useNormalCard.isPending}
               >
-                Switch to normal card
+                {useNormalCard.isPending ? "Switching..." : "Normal card"}
               </Button>
             </div>
+            <p className="text-xs text-t-muted">
+              Dispute cards trigger automatic disputes on the next invoice payment.
+              Sets default payment method on both customer and subscription.
+            </p>
           </CardContent>
         </Card>
       </SlideIn>

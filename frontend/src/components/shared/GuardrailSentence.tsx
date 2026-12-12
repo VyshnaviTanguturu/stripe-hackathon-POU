@@ -1,7 +1,7 @@
-import { ShieldCheck, ShieldAlert, ShieldOff } from "lucide-react";
+import { ShieldCheck, ShieldAlert, ShieldOff, Lock } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { HashDisplay } from "./HashDisplay";
 import { cn } from "@/lib/cn";
+import { shortHash } from "@/lib/format";
 
 interface GuardrailSentenceProps {
   text: string;
@@ -10,6 +10,7 @@ interface GuardrailSentenceProps {
   citations?: { seal_ids?: string[]; stripe_refs?: string[] };
   included?: boolean;
   className?: string;
+  onSealClick?: (sealId: string) => void;
 }
 
 const statusConfig = {
@@ -37,6 +38,7 @@ export function GuardrailSentence({
   citations,
   included = true,
   className,
+  onSealClick,
 }: GuardrailSentenceProps) {
   const config = statusConfig[status as keyof typeof statusConfig] ?? statusConfig.green;
   const Icon = config.icon;
@@ -65,7 +67,14 @@ export function GuardrailSentence({
           {citations && (
             <div className="flex flex-wrap gap-1 mt-1.5">
               {citations.seal_ids?.map((id) => (
-                <HashDisplay key={id} hash={id} className="text-[10px]" />
+                <button
+                  key={id}
+                  onClick={() => onSealClick?.(id)}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-mint/10 text-mint text-[10px] font-mono hover:bg-mint/20 transition-colors cursor-pointer"
+                >
+                  <Lock className="w-2.5 h-2.5" />
+                  {shortHash(id)}
+                </button>
               ))}
               {citations.stripe_refs?.map((ref) => (
                 <Badge key={ref} variant="info" className="text-[10px] px-1.5 py-0">

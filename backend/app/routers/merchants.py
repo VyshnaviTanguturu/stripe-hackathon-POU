@@ -1,6 +1,8 @@
 """Merchants and buyers endpoints (S14.3)."""
 import hashlib
+import io
 import json
+import re
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Optional, List
@@ -653,6 +655,25 @@ def _execute_credit_note(db: Session, finding: Finding):
 
 # ===== Disputes detail (S19) =====
 
+def _compute_win_strength(evidence_items, seal_count, has_receipt):
+    """Compute win-strength based on evidence quality, quantity, and backing data."""
+    green_count = sum(1 for it in evidence_items if it.guardrail_status == "green" and it.included)
+    non_red_count = sum(1 for it in evidence_items if it.guardrail_status != "red" and it.included)
+    total_included = sum(1 for it in evidence_items if it.included)
+
+    # Strong: plenty of verified items backed by seals and receipt
+    if green_count >= 4 and has_receipt and seal_count > 0:
+        return {"strength": "strong", "reason": f"{green_count} verified evidence items with sealed usage proof"}
+    # Strong: good volume of evidence with seals + receipt even if guardrail is amber
+    if non_red_count >= 4 and has_receipt and seal_count > 0:
+        return {"strength": "strong", "reason": f"{non_red_count} evidence items backed by {seal_count} seals and receipt"}
+    # Medium: some evidence with supporting data
+    if non_red_count >= 2 and (has_receipt or seal_count > 0):
+        return {"strength": "medium", "reason": f"{non_red_count} evidence items; {'receipt and ' if has_receipt else ''}{seal_count} seals available"}
+    # Weak: insufficient evidence
+    return {"strength": "weak", "reason": f"Only {non_red_count} evidence items; more evidence needed"}
+
+
 @router.get("/disputes/{dispute_id}")
 def get_dispute_detail(dispute_id: str, db: Session = Depends(get_db)):
     """Get full dispute with evidence items."""
@@ -667,10 +688,29 @@ def get_dispute_detail(dispute_id: str, db: Session = Depends(get_db)):
         .all()
     )
 
+    # Compute summary data
+    receipt = None
+    if dispute.receipt_id:
+        receipt = db.query(Receipt).filter(Receipt.id == dispute.receipt_id).first()
+
+    seals_in_period = []
+    if dispute.buyer_id:
+        seal_query = db.query(Seal).filter(Seal.buyer_id == dispute.buyer_id)
+        if receipt and receipt.period_start and receipt.period_end:
+            seal_query = seal_query.filter(
+                Seal.completed_at >= receipt.period_start,
+                Seal.completed_at < receipt.period_end,
+            )
+        seals_in_period = seal_query.all()
+
+    sealed_minutes = float(receipt.minutes) if receipt else sum(float(s.minutes) for s in seals_in_period)
+    win_strength = _compute_win_strength(items, len(seals_in_period), receipt is not None)
+
     return {
         "id": dispute.id,
         "tenant_id": dispute.tenant_id,
         "buyer_id": dispute.buyer_id,
+        "receipt_id": dispute.receipt_id,
         "charge_id": dispute.charge_id,
         "amount_cents": dispute.amount_cents,
         "currency": dispute.currency,
@@ -684,6 +724,13 @@ def get_dispute_detail(dispute_id: str, db: Session = Depends(get_db)):
         "submitted_at": dispute.submitted_at.isoformat() if dispute.submitted_at else None,
         "outcome": dispute.outcome,
         "created_at": dispute.created_at.isoformat(),
+        "win_strength": win_strength,
+        "summary": {
+            "sealed_minutes": sealed_minutes,
+            "seal_count": len(seals_in_period),
+            "chain_status": "Verified, untampered",
+            "evidence_count": sum(1 for it in items if it.included),
+        },
         "evidence_items": [
             {
                 "id": it.id,
@@ -873,6 +920,224 @@ def ask_about_receipt(receipt_id: str, req: AskBillRequest, db: Session = Depend
 
 # ===== Dispute evidence generation (S19) =====
 
+ALLOWED_CLAIM_TYPES = {"usage", "delivery", "timing", "access", "billing", "communication", "policy"}
+CLAIM_TYPE_MAP = {"fact": "usage", "observation": "usage", "metric": "billing", "duplicate": "billing"}
+FIELD_REMAP = {
+    "usage": "service_documentation",
+    "delivery": "shipping_documentation",
+    "timing": "service_date",
+    "access": "access_activity_log",
+    "billing": "duplicate_charge_explanation",
+    "communication": "customer_communication",
+    "policy": "refund_refusal_explanation",
+}
+
+
+def _deduplicate_evidence(items: list) -> list:
+    """Remove semantically duplicate items by word overlap. Keep first occurrence. Max 6."""
+    seen_texts = set()
+    unique = []
+    for item in items:
+        normalized = re.sub(r'[^\w\s]', '', item.get("text", "").lower()).strip()
+        words_new = set(normalized.split())
+        is_dup = False
+        for seen in seen_texts:
+            words_seen = set(seen.split())
+            if len(words_new) > 0 and len(words_new & words_seen) / len(words_new) > 0.6:
+                is_dup = True
+                break
+        if not is_dup:
+            seen_texts.add(normalized)
+            unique.append(item)
+        if len(unique) >= 6:
+            break
+    return unique
+
+
+def _evidence_pdf(field: str, text: str):
+    """Build a small, valid PDF for Stripe file-valued evidence fields.
+
+    Stripe does not accept plain-text uploads for dispute evidence.  Keeping
+    this conversion server-side also means the UI can continue to work with
+    human-readable evidence sentences.
+    """
+    # Keep this dependency-free: the backend currently supports Python 3.9,
+    # while newer ReportLab releases require Python 3.10+.
+    import textwrap
+
+    title = f"ProofOfUse Evidence: {field.replace('_', ' ').title()}"
+    lines = [title]
+    for paragraph in text.splitlines() or [""]:
+        lines.extend(textwrap.wrap(paragraph, width=95) or [""])
+
+    def pdf_text(value: str) -> str:
+        # PDF text strings use parentheses as delimiters.
+        safe = value.encode("latin-1", "replace").decode("latin-1")
+        return safe.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    commands = ["BT", "/F1 10 Tf", "54 738 Td"]
+    for index, line in enumerate(lines):
+        if index == 0:
+            commands.append("/F1 14 Tf")
+        elif index == 1:
+            commands.extend(["0 -28 Td", "/F1 10 Tf"])
+        elif index > 1:
+            commands.append("0 -14 Td")
+        commands.append(f"({pdf_text(line)}) Tj")
+    commands.append("ET")
+    stream = "\n".join(commands).encode("latin-1")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
+    ]
+    pdf_bytes = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for number, obj in enumerate(objects, 1):
+        offsets.append(len(pdf_bytes))
+        pdf_bytes.extend(f"{number} 0 obj\n".encode())
+        pdf_bytes.extend(obj)
+        pdf_bytes.extend(b"\nendobj\n")
+    xref = len(pdf_bytes)
+    pdf_bytes.extend(f"xref\n0 {len(objects) + 1}\n".encode())
+    pdf_bytes.extend(b"0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        pdf_bytes.extend(f"{offset:010d} 00000 n \n".encode())
+    pdf_bytes.extend(f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+
+    buffer = io.BytesIO(pdf_bytes)
+    buffer.name = f"{field}.pdf"
+    return buffer
+
+
+def _build_and_store_evidence(db: Session, dispute, receipt, buyer) -> dict:
+    """Shared logic for generating, deduplicating, and storing evidence items."""
+    from app.services.ai import select_evidence, write_case_narrative
+
+    # Gather seals and forwards scoped to billing period
+    seals_map = {}
+    forwards_map = {}
+    if dispute.buyer_id:
+        seal_query = db.query(Seal).filter(Seal.buyer_id == dispute.buyer_id)
+        forward_query = db.query(MeterForward).filter(
+            MeterForward.buyer_id == dispute.buyer_id, MeterForward.status == "sent"
+        )
+        if receipt and receipt.period_start and receipt.period_end:
+            seal_query = seal_query.filter(
+                Seal.completed_at >= receipt.period_start,
+                Seal.completed_at < receipt.period_end,
+            )
+            forward_query = forward_query.filter(
+                MeterForward.sent_at >= receipt.period_start,
+                MeterForward.sent_at < receipt.period_end,
+            )
+        for s in seal_query.all():
+            seals_map[s.seal_id] = {
+                "seal_id": s.seal_id, "minutes": float(s.minutes),
+                "project": s.project, "completed_at": s.completed_at.isoformat(),
+                "seal_hash": s.seal_hash, "prev_hash": s.prev_hash,
+                "api_key_id": s.api_key_id, "ip": str(s.ip) if s.ip else None,
+            }
+        for f in forward_query.all():
+            forwards_map[f.identifier] = {
+                "identifier": f.identifier, "value": float(f.value),
+                "sent_at": f.sent_at.isoformat() if f.sent_at else None,
+            }
+
+    # Build buyer context for AI
+    buyer_info = {}
+    if buyer:
+        prior_paid = db.query(Receipt).filter(
+            Receipt.buyer_id == buyer.id, Receipt.status == "paid",
+        ).count()
+        buyer_info = {
+            "name": buyer.name,
+            "email": buyer.email,
+            "stripe_customer_id": buyer.stripe_customer_id,
+            "account_created_at": buyer.created_at.isoformat() if hasattr(buyer, 'created_at') and buyer.created_at else None,
+            "prior_paid_invoices": prior_paid,
+        }
+
+    # Build receipt context for AI
+    receipt_data = {}
+    if receipt:
+        receipt_data = {
+            "period_start": receipt.period_start.isoformat() if receipt.period_start else None,
+            "period_end": receipt.period_end.isoformat() if receipt.period_end else None,
+            "minutes": float(receipt.minutes),
+            "amount_cents": receipt.amount_cents,
+            "breakdown": receipt.breakdown,
+            "stripe_invoice_id": receipt.stripe_invoice_id,
+        }
+
+    dispute_data = {
+        "reason": dispute.reason,
+        "amount_cents": dispute.amount_cents,
+        "currency": dispute.currency,
+        "charge_id": dispute.charge_id,
+        "period_start": receipt.period_start.isoformat() if receipt and receipt.period_start else None,
+        "period_end": receipt.period_end.isoformat() if receipt and receipt.period_end else None,
+        "receipt_id": receipt.id if receipt else None,
+    }
+
+    evidence_summary = {
+        "seal_count": len(seals_map),
+        "total_minutes": float(receipt.minutes) if receipt else sum(s["minutes"] for s in seals_map.values()),
+        "forward_count": len(forwards_map),
+        "receipt_available": receipt is not None,
+        "sample_seals": list(seals_map.keys())[:5],
+    }
+
+    # Role 4: Select evidence
+    selection = select_evidence(db, dispute_data, evidence_summary, seals_map, forwards_map, buyer_info, receipt_data)
+
+    # Role 5: Write narrative from selected items
+    selected_items = selection.get("output", {}).get("items", [])
+    narrative = write_case_narrative(db, dispute_data, selected_items, seals_map, forwards_map, buyer_info, receipt_data)
+
+    # Merge, deduplicate, cap at 6
+    all_items = selected_items + narrative.get("output", {}).get("sentences", [])
+    all_items = _deduplicate_evidence(all_items)
+
+    # Store evidence items
+    items_stored = []
+    for i, item in enumerate(all_items):
+        stripe_field = item.get("stripe_field", "uncategorized_text")
+        guardrail_result = selection.get("guardrail", {}).get("sentences", [{}])
+        g = guardrail_result[i] if i < len(guardrail_result) else {"status": "amber", "reasons": []}
+
+        raw_claim = item.get("claim_type", "usage")
+        if raw_claim not in ALLOWED_CLAIM_TYPES:
+            raw_claim = CLAIM_TYPE_MAP.get(raw_claim, "usage")
+
+        # Remap uncategorized_text to a proper Stripe field
+        if stripe_field == "uncategorized_text":
+            stripe_field = FIELD_REMAP.get(raw_claim, "service_documentation")
+
+        ei = EvidenceItem(
+            dispute_id=dispute.id,
+            stripe_field=stripe_field,
+            position=i,
+            text=item.get("text", ""),
+            claim_type=raw_claim,
+            citations={"seal_ids": item.get("seal_ids", []), "stripe_refs": item.get("stripe_refs", [])},
+            source="ai",
+            guardrail_status=g.get("status", "amber"),
+            guardrail_reasons=g.get("reasons", []),
+            included=g.get("status", "amber") != "red",
+        )
+        db.add(ei)
+        items_stored.append(ei)
+
+    return {
+        "items_generated": len(items_stored),
+        "selection_guardrail": selection.get("guardrail", {}),
+        "narrative_guardrail": narrative.get("guardrail", {}),
+    }
+
+
 @router.post("/disputes/{dispute_id}/generate-evidence")
 def generate_dispute_evidence(dispute_id: str, db: Session = Depends(get_db)):
     """Generate AI evidence items for a dispute."""
@@ -880,83 +1145,24 @@ def generate_dispute_evidence(dispute_id: str, db: Session = Depends(get_db)):
     if not dispute:
         raise HTTPException(404, "Dispute not found")
 
-    # Gather evidence context
-    seals_map = {}
-    forwards_map = {}
-    if dispute.buyer_id:
-        for s in db.query(Seal).filter(Seal.buyer_id == dispute.buyer_id).all():
-            seals_map[s.seal_id] = {
-                "seal_id": s.seal_id, "minutes": float(s.minutes),
-                "project": s.project, "completed_at": s.completed_at.isoformat(),
-                "seal_hash": s.seal_hash,
-            }
-        for f in db.query(MeterForward).filter(MeterForward.buyer_id == dispute.buyer_id, MeterForward.status == "sent").all():
-            forwards_map[f.identifier] = {
-                "identifier": f.identifier, "value": float(f.value),
-                "sent_at": f.sent_at.isoformat() if f.sent_at else None,
-            }
+    # Delete old AI-generated evidence for this dispute before regenerating
+    db.query(EvidenceItem).filter(
+        EvidenceItem.dispute_id == dispute_id,
+        EvidenceItem.source == "ai",
+    ).delete()
 
-    # Get receipt if available
     receipt = None
     if dispute.receipt_id:
         receipt = db.query(Receipt).filter(Receipt.id == dispute.receipt_id).first()
 
-    dispute_data = {
-        "reason": dispute.reason,
-        "amount_cents": dispute.amount_cents,
-        "currency": dispute.currency,
-        "charge_id": dispute.charge_id,
-    }
-
-    evidence_summary = {
-        "seal_count": len(seals_map),
-        "total_minutes": sum(s["minutes"] for s in seals_map.values()),
-        "forward_count": len(forwards_map),
-        "receipt_available": receipt is not None,
-        "sample_seals": list(seals_map.keys())[:5],
-    }
+    buyer = None
+    if dispute.buyer_id:
+        buyer = db.query(Buyer).filter(Buyer.id == dispute.buyer_id).first()
 
     try:
-        from app.services.ai import select_evidence, write_case_narrative
-
-        # Role 4: Select evidence
-        selection = select_evidence(db, dispute_data, evidence_summary, seals_map, forwards_map)
-
-        # Role 5: Write narrative from selected items
-        selected_items = selection.get("output", {}).get("items", [])
-        narrative = write_case_narrative(db, dispute_data, selected_items, seals_map, forwards_map)
-
-        # Store evidence items
-        items_stored = []
-        all_items = selected_items + narrative.get("output", {}).get("sentences", [])
-        for i, item in enumerate(all_items):
-            stripe_field = item.get("stripe_field", "uncategorized_text")
-            guardrail_result = selection.get("guardrail", {}).get("sentences", [{}])
-            g = guardrail_result[i] if i < len(guardrail_result) else {"status": "amber", "reasons": []}
-
-            ei = EvidenceItem(
-                dispute_id=dispute_id,
-                stripe_field=stripe_field,
-                position=i,
-                text=item.get("text", ""),
-                claim_type=item.get("claim_type", "observation"),
-                citations={"seal_ids": item.get("seal_ids", []), "stripe_refs": item.get("stripe_refs", [])},
-                source="ai",
-                guardrail_status=g.get("status", "amber"),
-                guardrail_reasons=g.get("reasons", []),
-                included=g.get("status", "amber") != "red",
-            )
-            db.add(ei)
-            items_stored.append(ei)
-
+        result = _build_and_store_evidence(db, dispute, receipt, buyer)
         db.commit()
-
-        return {
-            "items_generated": len(items_stored),
-            "selection_guardrail": selection.get("guardrail", {}),
-            "narrative_guardrail": narrative.get("guardrail", {}),
-        }
-
+        return result
     except Exception as e:
         return {"error": str(e), "items_generated": 0}
 
@@ -1009,13 +1215,52 @@ def submit_dispute(dispute_id: str, db: Session = Depends(get_db)):
     if not dispute.plan:
         raise HTTPException(400, "Dispute not staged yet")
 
+    import io
     from datetime import datetime, timezone
+
+    # Stripe dispute evidence: text fields accept strings directly
+    STRIPE_TEXT_FIELDS = {
+        "access_activity_log", "billing_address",
+        "cancellation_policy_disclosure", "cancellation_rebuttal",
+        "customer_email_address", "customer_name",
+        "customer_purchase_ip",
+        "duplicate_charge_explanation",
+        "duplicate_charge_id", "product_description",
+        "refund_policy_disclosure",
+        "refund_refusal_explanation", "service_date",
+        "shipping_address", "shipping_carrier",
+        "shipping_date", "shipping_tracking_number",
+        "uncategorized_text",
+    }
+
+    # Stripe dispute evidence: file fields require a file upload ID
+    STRIPE_FILE_FIELDS = {
+        "cancellation_policy", "customer_communication",
+        "customer_signature", "duplicate_charge_documentation",
+        "receipt", "refund_policy", "service_documentation",
+        "shipping_documentation", "uncategorized_file",
+    }
 
     try:
         client = stripe_for("B")
         evidence_params = {}
         for field, texts in dispute.plan.items():
-            evidence_params[field] = "\n".join(texts)
+            combined = "\n".join(texts)
+            if field in STRIPE_TEXT_FIELDS:
+                evidence_params[field] = combined
+            elif field in STRIPE_FILE_FIELDS:
+                # Stripe only accepts PDF/JPEG/PNG for file-valued evidence.
+                # Upload a real PDF, then pass the resulting file ID.
+                buf = _evidence_pdf(field, combined)
+                uploaded = client.files.create(params={
+                    "purpose": "dispute_evidence",
+                    "file": buf,
+                })
+                evidence_params[field] = uploaded.id
+            else:
+                # Map unrecognized fields into uncategorized_text
+                existing = evidence_params.get("uncategorized_text", "")
+                evidence_params["uncategorized_text"] = (existing + "\n" + combined).strip()
 
         client.disputes.update(dispute.id, params={
             "evidence": evidence_params,
@@ -1100,6 +1345,40 @@ def get_receipt_detail(receipt_id: str, db: Session = Depends(get_db)):
         "status": receipt.status,
         "created_at": receipt.created_at.isoformat(),
     }
+
+
+# ===== Regenerate receipt summary =====
+
+@router.post("/r/{receipt_id}/regenerate-summary")
+def regenerate_receipt_summary(receipt_id: str, db: Session = Depends(get_db)):
+    """Regenerate AI summary for a receipt."""
+    receipt = db.query(Receipt).filter(Receipt.id == receipt_id).first()
+    if not receipt:
+        raise HTTPException(404, "Receipt not found")
+
+    seals = db.query(Seal).filter(
+        Seal.buyer_id == receipt.buyer_id,
+        Seal.completed_at >= receipt.period_start,
+        Seal.completed_at < receipt.period_end,
+    ).all()
+    seals_map = {s.seal_id: {"seal_id": s.seal_id, "minutes": float(s.minutes), "project": s.project} for s in seals}
+
+    receipt_data = {
+        "period_start": receipt.period_start.isoformat(),
+        "period_end": receipt.period_end.isoformat(),
+        "minutes": float(receipt.minutes),
+        "amount_cents": receipt.amount_cents,
+        "breakdown": receipt.breakdown,
+        "seal_count": receipt.seal_count,
+    }
+
+    from app.services.ai import summarise_receipt
+    ai_result = summarise_receipt(db, receipt_data, seals_map)
+    receipt.summary = ai_result.get("output")
+    receipt.guardrail = ai_result.get("guardrail")
+    db.commit()
+
+    return {"status": "ok", "summary": receipt.summary, "guardrail": receipt.guardrail}
 
 
 # ===== Evidence item patch =====

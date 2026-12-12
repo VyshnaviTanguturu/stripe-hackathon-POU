@@ -1,25 +1,30 @@
 import { useParams, NavLink } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../api/client";
-import { money, shortDate } from "../lib/format";
+import { money, shortDate, formatNumber } from "../lib/format";
+import { cn } from "../lib/cn";
 import {
   ArrowLeft,
   Shield,
+  ShieldCheck,
   AlertTriangle,
   Send,
   Sparkles,
   PackageCheck,
+  ChevronDown,
+  Eye,
 } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { GuardrailSentence } from "@/components/shared/GuardrailSentence";
+import { WinStrengthMeter } from "@/components/shared/WinStrengthMeter";
+import { SealDrawer } from "@/components/shared/SealDrawer";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { ProgressRing } from "@/components/motion/ProgressRing";
-import { TypeWriter } from "@/components/motion/TypeWriter";
 import { SlideIn } from "@/components/motion/SlideIn";
 
 interface EvidenceItem {
@@ -53,13 +58,48 @@ interface DisputeData {
   outcome: string | null;
   created_at: string;
   evidence_items: EvidenceItem[];
+  win_strength: { strength: "strong" | "medium" | "weak"; reason: string };
+  summary: {
+    sealed_minutes: number;
+    seal_count: number;
+    chain_status: string;
+    evidence_count: number;
+  };
+}
+
+const FIELD_EXPLANATIONS: Record<string, string> = {
+  customer_name: "Identifies the customer who authorized the charge",
+  customer_email_address:
+    "Confirms the customer's contact used during service",
+  product_description: "Describes the service that was delivered",
+  service_documentation:
+    "Proves the service was provided with sealed evidence",
+  service_date: "Establishes when the service was delivered",
+  shipping_documentation: "Proves digital delivery of service output",
+  access_activity_log: "Shows the customer actively used the service",
+  duplicate_charge_documentation:
+    "Demonstrates each charge is for a distinct period",
+  duplicate_charge_explanation: "Explains why the charges are not duplicates",
+  refund_refusal_explanation: "Justifies why a refund is not warranted",
+  customer_communication: "Shows correspondence with the customer",
+  uncategorized_text: "Additional supporting evidence",
+};
+
+function humanizeField(field: string): string {
+  return field
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 export default function DisputeDetail() {
   const { tenantId = "voicenow", disputeId = "" } = useParams();
   const qc = useQueryClient();
-  const [newText, setNewText] = useState("");
-  const [newField, setNewField] = useState("uncategorized_text");
+
+  // Drawer & dialog state
+  const [selectedSealId, setSelectedSealId] = useState<string | null>(null);
+  const [sealDrawerOpen, setSealDrawerOpen] = useState(false);
+  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const { data: dispute, isLoading } = useQuery<DisputeData>({
     queryKey: ["dispute", disputeId],
@@ -75,24 +115,6 @@ export default function DisputeDetail() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["dispute"] }),
   });
 
-  const addSentence = useMutation({
-    mutationFn: () =>
-      apiFetch(`/api/disputes/${disputeId}/evidence`, {
-        method: "POST",
-        body: JSON.stringify({
-          stripe_field: newField,
-          text: newText,
-          claim_type: "fact",
-          seal_ids: [],
-          stripe_refs: [],
-        }),
-      }),
-    onSuccess: () => {
-      setNewText("");
-      qc.invalidateQueries({ queryKey: ["dispute"] });
-    },
-  });
-
   const stage = useMutation({
     mutationFn: () =>
       apiFetch(`/api/disputes/${disputeId}/stage`, { method: "POST" }),
@@ -102,7 +124,12 @@ export default function DisputeDetail() {
   const submit = useMutation({
     mutationFn: () =>
       apiFetch(`/api/disputes/${disputeId}/submit`, { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["dispute"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["dispute"] });
+      toast.success(
+        `Evidence submitted to Stripe at ${new Date().toLocaleTimeString()}`
+      );
+    },
   });
 
   if (isLoading || !dispute) {
@@ -115,10 +142,19 @@ export default function DisputeDetail() {
     );
   }
 
+  // Group evidence by stripe_field
   const grouped: Record<string, EvidenceItem[]> = {};
   for (const item of dispute.evidence_items) {
     if (!grouped[item.stripe_field]) grouped[item.stripe_field] = [];
     grouped[item.stripe_field].push(item);
+  }
+
+  // Build preview payload from included items
+  const previewPayload: Record<string, string> = {};
+  for (const item of dispute.evidence_items.filter((it) => it.included)) {
+    if (!previewPayload[item.stripe_field]) previewPayload[item.stripe_field] = "";
+    previewPayload[item.stripe_field] +=
+      (previewPayload[item.stripe_field] ? "\n" : "") + item.text;
   }
 
   const evidenceCount = dispute.evidence_items.length;
@@ -129,6 +165,11 @@ export default function DisputeDetail() {
       : evidenceCount > 0
         ? 40
         : 0;
+
+  const handleSealClick = (sealId: string) => {
+    setSelectedSealId(sealId);
+    setSealDrawerOpen(true);
+  };
 
   return (
     <div>
@@ -150,7 +191,9 @@ export default function DisputeDetail() {
             </span>
           </h1>
           <div className="text-sm text-t-muted mt-1 flex items-center gap-2">
-            <span>{dispute.reason}</span>
+            <span className="capitalize">
+              {dispute.reason.replace(/_/g, " ")}
+            </span>
             <span className="text-dark-border">·</span>
             <span className="font-mono text-xs">{dispute.charge_id}</span>
             <span className="text-dark-border">·</span>
@@ -167,6 +210,64 @@ export default function DisputeDetail() {
         </div>
       </div>
 
+      {/* Evidence Summary Card */}
+      {dispute.summary && (
+        <SlideIn direction="down">
+          <Card className="mb-6">
+            <CardContent className="pt-5">
+              <div className="grid grid-cols-5 gap-4">
+                <div>
+                  <p className="text-xs text-t-muted uppercase tracking-wider mb-1">
+                    Reason
+                  </p>
+                  <p className="text-sm font-medium text-t-primary capitalize">
+                    {dispute.reason.replace(/_/g, " ")}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-t-muted uppercase tracking-wider mb-1">
+                    Win Strength
+                  </p>
+                  {dispute.win_strength && (
+                    <WinStrengthMeter
+                      strength={dispute.win_strength.strength}
+                      reason={dispute.win_strength.reason}
+                    />
+                  )}
+                </div>
+                <div>
+                  <p className="text-xs text-t-muted uppercase tracking-wider mb-1">
+                    Sealed Minutes
+                  </p>
+                  <p className="text-sm font-semibold text-mint tabular-nums">
+                    {formatNumber(dispute.summary.sealed_minutes)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-t-muted uppercase tracking-wider mb-1">
+                    Seals Verified
+                  </p>
+                  <p className="text-sm font-semibold text-mint tabular-nums">
+                    {dispute.summary.seal_count}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-t-muted uppercase tracking-wider mb-1">
+                    Chain Status
+                  </p>
+                  <div className="flex items-center gap-1">
+                    <ShieldCheck className="w-4 h-4 text-mint" />
+                    <span className="text-sm text-mint">
+                      {dispute.summary.chain_status}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </SlideIn>
+      )}
+
       {/* Smart Disputes badge */}
       {dispute.smart_status && (
         <SlideIn direction="up">
@@ -182,67 +283,59 @@ export default function DisputeDetail() {
         </SlideIn>
       )}
 
-      {/* Evidence items */}
-      <div className="space-y-4">
+      {/* Evidence items — collapsible groups by Stripe field */}
+      <div className="space-y-3">
         {Object.entries(grouped).map(([field, items]) => (
-          <Card key={field}>
-            <CardContent className="pt-5">
-              <p className="text-xs font-medium text-t-muted uppercase tracking-wider mb-3">
-                {field.replace(/_/g, " ")}
-              </p>
-              <TypeWriter
-                className="space-y-2"
-                items={items.map((item) => (
-                  <GuardrailSentence
-                    key={item.id}
-                    text={item.text}
-                    status={item.guardrail_status}
-                    reasons={item.guardrail_reasons}
-                    citations={item.citations}
-                    included={item.included}
-                  />
-                ))}
-              />
-            </CardContent>
-          </Card>
+          <CollapsibleEvidenceGroup
+            key={field}
+            field={field}
+            items={items}
+            explanation={
+              FIELD_EXPLANATIONS[field] || "Supporting evidence"
+            }
+            onSealClick={handleSealClick}
+          />
         ))}
       </div>
 
-      {/* Add sentence */}
-      {dispute.stripe_status.includes("needs_response") && (
+      {/* Preview what Stripe sees */}
+      {Object.keys(previewPayload).length > 0 && (
         <Card className="mt-4">
           <CardContent className="pt-5">
-            <p className="text-xs font-medium text-t-muted uppercase tracking-wider mb-3">
-              Add evidence sentence
-            </p>
-            <div className="flex gap-2">
-              <Select
-                value={newField}
-                onChange={(e) => setNewField(e.target.value)}
-                className="w-44"
-              >
-                <option value="uncategorized_text">Uncategorized</option>
-                <option value="product_description">
-                  Product description
-                </option>
-                <option value="customer_name">Customer name</option>
-                <option value="customer_email_address">Customer email</option>
-                <option value="service_documentation">Service docs</option>
-              </Select>
-              <Input
-                value={newText}
-                onChange={(e) => setNewText(e.target.value)}
-                placeholder="Type evidence sentence..."
-                className="flex-1"
+            <button
+              onClick={() => setPreviewOpen(!previewOpen)}
+              className="flex items-center gap-2 w-full text-left"
+            >
+              <Eye className="w-4 h-4 text-t-muted" />
+              <span className="text-xs font-medium text-t-muted uppercase tracking-wider">
+                Preview what Stripe sees
+              </span>
+              <ChevronDown
+                className={cn(
+                  "w-4 h-4 text-t-muted ml-auto transition-transform",
+                  previewOpen && "rotate-180"
+                )}
               />
-              <Button
-                size="default"
-                onClick={() => addSentence.mutate()}
-                disabled={addSentence.isPending || !newText.trim()}
-              >
-                Add
-              </Button>
-            </div>
+            </button>
+            {previewOpen && (
+              <div className="mt-3 space-y-3 font-mono text-xs bg-dark-surface rounded-lg p-4 border border-dark-border">
+                <div className="text-t-muted mb-2">
+                  {"{"} evidence: {"{"}
+                </div>
+                {Object.entries(previewPayload).map(([field, text]) => (
+                  <div key={field} className="pl-4">
+                    <span className="text-mint">{field}</span>
+                    <span className="text-t-muted">: </span>
+                    <span className="text-t-primary whitespace-pre-wrap">
+                      {JSON.stringify(text)}
+                    </span>
+                  </div>
+                ))}
+                <div className="text-t-muted">
+                  {"}"}, submit: true {"}"}
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
@@ -256,7 +349,7 @@ export default function DisputeDetail() {
         >
           <Shield className="w-4 h-4" />
           {generateEvidence.isPending
-            ? "Generating…"
+            ? "Generating..."
             : "Generate AI evidence"}
         </Button>
         <Button
@@ -265,15 +358,15 @@ export default function DisputeDetail() {
           disabled={stage.isPending || dispute.evidence_items.length === 0}
         >
           <PackageCheck className="w-4 h-4" />
-          {stage.isPending ? "Staging…" : "Stage evidence"}
+          {stage.isPending ? "Staging..." : "Stage evidence"}
         </Button>
         <Button
           variant="primary"
-          onClick={() => submit.mutate()}
+          onClick={() => setConfirmSubmitOpen(true)}
           disabled={submit.isPending || !dispute.staged_at}
         >
           <Send className="w-4 h-4" />
-          {submit.isPending ? "Submitting…" : "Submit to Stripe"}
+          {submit.isPending ? "Submitting..." : "Submit to Stripe"}
         </Button>
       </div>
 
@@ -291,6 +384,81 @@ export default function DisputeDetail() {
           </div>
         </SlideIn>
       )}
+
+      {/* Confirm Submit Dialog */}
+      <ConfirmDialog
+        open={confirmSubmitOpen}
+        onOpenChange={setConfirmSubmitOpen}
+        title="Submit evidence to Stripe?"
+        description={`This will submit ${Object.keys(previewPayload).length} evidence fields for the ${money(dispute.amount_cents)} dispute. This action cannot be undone.`}
+        confirmLabel="Submit evidence"
+        onConfirm={() => submit.mutate()}
+      />
+
+      {/* Seal Detail Drawer */}
+      <SealDrawer
+        sealId={selectedSealId}
+        open={sealDrawerOpen}
+        onOpenChange={setSealDrawerOpen}
+      />
     </div>
+  );
+}
+
+/* ===== Collapsible Evidence Group ===== */
+
+function CollapsibleEvidenceGroup({
+  field,
+  items,
+  explanation,
+  onSealClick,
+}: {
+  field: string;
+  items: EvidenceItem[];
+  explanation: string;
+  onSealClick: (sealId: string) => void;
+}) {
+  const [open, setOpen] = useState(true);
+
+  return (
+    <Card>
+      <CardContent className="pt-5">
+        <button
+          onClick={() => setOpen(!open)}
+          className="flex items-center gap-2 w-full text-left"
+        >
+          <ChevronDown
+            className={cn(
+              "w-4 h-4 text-t-muted transition-transform",
+              open && "rotate-180"
+            )}
+          />
+          <div className="flex-1 min-w-0">
+            <span className="text-xs font-medium text-t-primary uppercase tracking-wider">
+              {humanizeField(field)}
+            </span>
+            <span className="text-xs text-t-muted ml-2">{explanation}</span>
+          </div>
+          <span className="text-xs text-t-muted tabular-nums">
+            {items.length} item{items.length !== 1 ? "s" : ""}
+          </span>
+        </button>
+        {open && (
+          <div className="space-y-2 mt-3">
+            {items.map((item) => (
+              <GuardrailSentence
+                key={item.id}
+                text={item.text}
+                status={item.guardrail_status}
+                reasons={item.guardrail_reasons}
+                citations={item.citations}
+                included={item.included}
+                onSealClick={onSealClick}
+              />
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }

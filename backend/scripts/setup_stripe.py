@@ -205,6 +205,7 @@ def main():
         cus_acme = find_or_create_customer(client, "Acme Corp", "cus_acme", {
             "email": "billing@acme.example",
             "test_clock": clock_id,
+            "address": {"line1": "100 Main St", "city": "San Francisco", "state": "CA", "postal_code": "94105", "country": "US"},
             "metadata": {"pou_key": "cus_acme", "pou_hat": "B", "pou_tenant": "voicenow", "pou_buyer_ref": "acme"},
         })
         save_setting(db, "cus_acme", cus_acme)
@@ -213,6 +214,7 @@ def main():
         # Customer Globex (no clock)
         cus_globex = find_or_create_customer(client, "Globex Ltd", "cus_globex", {
             "email": "billing@globex.example",
+            "address": {"line1": "200 Oak Ave", "city": "New York", "state": "NY", "postal_code": "10001", "country": "US"},
             "metadata": {"pou_key": "cus_globex", "pou_hat": "B", "pou_tenant": "voicenow", "pou_buyer_ref": "globex"},
         })
         save_setting(db, "cus_globex", cus_globex)
@@ -221,6 +223,7 @@ def main():
         # Customer Initech (no clock)
         cus_initech = find_or_create_customer(client, "Initech Inc", "cus_initech", {
             "email": "billing@initech.example",
+            "address": {"line1": "300 Elm St", "city": "Austin", "state": "TX", "postal_code": "73301", "country": "US"},
             "metadata": {"pou_key": "cus_initech", "pou_hat": "B", "pou_tenant": "voicenow", "pou_buyer_ref": "initech"},
         })
         save_setting(db, "cus_initech", cus_initech)

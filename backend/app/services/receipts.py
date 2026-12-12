@@ -22,7 +22,24 @@ def create_receipt_from_invoice(db: Session, invoice: Dict) -> Optional[Receipt]
     """
     invoice_id = invoice.get("id", "")
     customer_id = invoice.get("customer", "")
+    # Stripe's current invoice payload nests subscription details under
+    # parent.subscription_details. Keep the legacy top-level field as the
+    # first choice for older API versions and test fixtures.
     subscription_id = invoice.get("subscription", "")
+    if not subscription_id:
+        subscription_id = (
+            invoice.get("parent", {})
+            .get("subscription_details", {})
+            .get("subscription", "")
+        )
+    if not subscription_id:
+        lines = invoice.get("lines", {}).get("data", [])
+        first_line_parent = lines[0].get("parent", {}) if lines else {}
+        subscription_id = (
+            first_line_parent
+            .get("subscription_item_details", {})
+            .get("subscription", "")
+        )
 
     if not customer_id or not subscription_id:
         return None
