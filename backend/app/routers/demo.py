@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.db import get_db
 from app.models import Setting, Tenant, Buyer
 from app.services.stripe_client import stripe_for
@@ -252,7 +253,7 @@ def seed_month1(db: Session = Depends(get_db)):
     batch_id = f"seed_{int(datetime.now(timezone.utc).timestamp())}"
 
     # Create batch via internal API
-    batch_resp = requests.post("http://localhost:8000/api/voicenow/batches", json={
+    batch_resp = requests.post(f"{settings.internal_api_url}/api/voicenow/batches", json={
         "buyer_ref": "acme",
         "count": 10,
         "minutes": 5.0,
@@ -264,7 +265,7 @@ def seed_month1(db: Session = Depends(get_db)):
     # Quick reconcile
     import time
     time.sleep(1)
-    recon_resp = requests.post(f"http://localhost:8000/api/buyers/{buyer.id}/reconcile")
+    recon_resp = requests.post(f"{settings.internal_api_url}/api/buyers/{buyer.id}/reconcile")
     recon_data = recon_resp.json()
 
     return {
@@ -285,7 +286,7 @@ def live_jobs(db: Session = Depends(get_db)):
     import requests
     results = []
     for i in range(3):
-        resp = requests.post("http://localhost:8000/api/voicenow/jobs", json={
+        resp = requests.post(f"{settings.internal_api_url}/api/voicenow/jobs", json={
             "buyer_ref": "acme",
             "minutes": 3.0 + i,
             "project": "live-demo",
@@ -310,7 +311,7 @@ def retry_bug_proxy(db: Session = Depends(get_db)):
         raise HTTPException(404, "No batch found")
 
     import requests
-    resp = requests.post("http://localhost:8000/api/voicenow/admin/retry-bug", json={
+    resp = requests.post(f"{settings.internal_api_url}/api/voicenow/admin/retry-bug", json={
         "batch_id": latest.batch_id,
     })
     return resp.json()
@@ -327,7 +328,7 @@ def replay_last_webhook(db: Session = Depends(get_db)):
         raise HTTPException(404, "No webhook events found")
 
     import requests
-    resp = requests.post("http://localhost:8000/api/webhooks/stripe",
+    resp = requests.post(f"{settings.internal_api_url}/api/webhooks/stripe",
                          json=latest.payload,
                          headers={"Content-Type": "application/json"})
     return {

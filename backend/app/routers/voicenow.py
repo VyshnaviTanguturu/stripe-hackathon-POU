@@ -79,7 +79,7 @@ def run_job(req: RunJobRequest, db: Session = Depends(get_db)):
     from proofofuse_sdk.client import ProofOfUseClient, VoiceNowLocalStore
     local_store = VoiceNowLocalStore(db)
     pou_client = ProofOfUseClient(
-        base_url=f"http://localhost:8000",
+        base_url=settings.internal_api_url,
         sdk_key=settings.pou_sdk_key,
         tenant_id="voicenow",
         local_store=local_store,
@@ -139,7 +139,7 @@ def run_batch(req: RunBatchRequest, db: Session = Depends(get_db)):
     from proofofuse_sdk.client import ProofOfUseClient, VoiceNowLocalStore
     local_store = VoiceNowLocalStore(db)
     pou_client = ProofOfUseClient(
-        base_url="http://localhost:8000",
+        base_url=settings.internal_api_url,
         sdk_key=settings.pou_sdk_key,
         tenant_id="voicenow",
         local_store=local_store,

@@ -1,6 +1,7 @@
 """Application settings loaded from environment variables."""
 
 from pydantic_settings import BaseSettings
+import os
 from typing import Optional
 
 
@@ -30,6 +31,9 @@ class Settings(BaseSettings):
     # URLs
     public_base_url: str = "http://localhost:5173"
     vite_api_url: str = "http://localhost:8000"
+    # Base URL the backend uses to call its own API (SDK + demo self-calls).
+    # Defaults to this process's port so it works on hosts that set $PORT.
+    internal_api_url: str = f"http://127.0.0.1:{os.environ.get('PORT', '8000')}"
 
     # Demo
     team_prefix: str = "POU_"
