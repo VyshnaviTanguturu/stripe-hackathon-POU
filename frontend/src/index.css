@@ -1,0 +1,116 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --dark-base: 11 13 16;        /* #0B0D10 */
+    --dark-surface: 20 23 28;     /* #14171C */
+    --dark-raised: 26 30 36;      /* #1A1E24 */
+    --dark-border: 38 43 51;      /* #262B33 */
+    --mint: 0 208 156;            /* #00D09C */
+    --danger: 235 91 60;          /* #EB5B3C */
+    --warning: 245 165 36;        /* #F5A524 */
+    --t-primary: 232 234 237;     /* #E8EAED */
+    --t-secondary: 154 160 166;   /* #9AA0A6 */
+    --t-muted: 95 99 104;         /* #5F6368 */
+  }
+
+  [data-theme="light"] {
+    --dark-base: 247 249 251;     /* #F7F9FB */
+    --dark-surface: 255 255 255;  /* #FFFFFF */
+    --dark-raised: 255 255 255;   /* #FFFFFF */
+    --dark-border: 226 232 240;   /* #E2E8F0 */
+    --mint: 0 180 140;            /* #00B48C */
+    --danger: 220 70 45;          /* #DC462D */
+    --warning: 217 145 20;        /* #D99114 */
+    --t-primary: 17 24 39;        /* #111827 */
+    --t-secondary: 75 85 99;      /* #4B5563 */
+    --t-muted: 156 163 175;       /* #9CA3AF */
+  }
+
+  html, body {
+    background-color: rgb(var(--dark-base));
+    color: rgb(var(--t-primary));
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    font-size: 14px;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Tabular figures for all numbers */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Thin scrollbar */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: rgb(var(--dark-base));
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgb(var(--dark-border));
+    border-radius: 3px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgb(var(--t-muted));
+  }
+}
+
+/* Shimmer overlay for seal blocks */
+.shimmer-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(var(--mint) / 0.12) 50%,
+    transparent 100%
+  );
+  animation: shimmer 0.8s ease-in-out;
+  pointer-events: none;
+}
+
+/* Crack line for tampered blocks */
+.crack-line {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(var(--danger)) 20%,
+    rgb(var(--danger)) 80%,
+    transparent 100%
+  );
+  transform: translateY(-50%) rotate(-2deg);
+  opacity: 0.8;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Print styles for receipt */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: white !important;
+    color: #111 !important;
+  }
+}

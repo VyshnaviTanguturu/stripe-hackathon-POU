@@ -1,0 +1,100 @@
+/** @type {import('tailwindcss').Config} */
+export default {
+  content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
+  safelist: [
+    "bg-dark-base",
+    "bg-dark-surface",
+    "bg-dark-raised",
+    "border-dark-border",
+    "text-t-primary",
+    "text-t-secondary",
+    "text-t-muted",
+    "text-mint",
+    "bg-mint",
+    "text-danger",
+    "bg-danger",
+    "text-warning",
+    "bg-warning",
+    "hover:bg-dark-raised",
+    "hover:bg-dark-surface",
+    "bg-mint/10",
+    "bg-danger/10",
+    "bg-warning/10",
+    "border-dark-border/50",
+    "hover:bg-dark-surface/50",
+  ],
+  theme: {
+    extend: {
+      colors: {
+        // Themed colors (driven by CSS variables)
+        "dark-base": "rgb(var(--dark-base) / <alpha-value>)",
+        "dark-surface": "rgb(var(--dark-surface) / <alpha-value>)",
+        "dark-raised": "rgb(var(--dark-raised) / <alpha-value>)",
+        "dark-border": "rgb(var(--dark-border) / <alpha-value>)",
+        mint: "rgb(var(--mint) / <alpha-value>)",
+        danger: "rgb(var(--danger) / <alpha-value>)",
+        warning: "rgb(var(--warning) / <alpha-value>)",
+        "t-primary": "rgb(var(--t-primary) / <alpha-value>)",
+        "t-secondary": "rgb(var(--t-secondary) / <alpha-value>)",
+        "t-muted": "rgb(var(--t-muted) / <alpha-value>)",
+        // Legacy (kept for VoiceNow light theme)
+        navy: "#14263D",
+        "pou-blue": "#235789",
+        teal: "#16A6A1",
+        "pou-green": "#1E8E5A",
+        "pou-amber": "#B9791A",
+        "pou-red": "#B03A2E",
+        "pou-grey": "#5C6B7A",
+        "pou-bg": "#F7F9FB",
+        "pou-border": "#D5DDE5",
+        "vn-purple": "#5B3FD9",
+      },
+      fontFamily: {
+        sans: [
+          "Inter",
+          "ui-sans-serif",
+          "system-ui",
+          "-apple-system",
+          "sans-serif",
+        ],
+        mono: [
+          "JetBrains Mono",
+          "ui-monospace",
+          "SFMono-Regular",
+          "monospace",
+        ],
+      },
+      keyframes: {
+        shimmer: {
+          "0%": { transform: "translateX(-100%)" },
+          "100%": { transform: "translateX(100%)" },
+        },
+        shake: {
+          "0%, 100%": { transform: "translateX(0)" },
+          "10%, 30%, 50%, 70%, 90%": { transform: "translateX(-2px)" },
+          "20%, 40%, 60%, 80%": { transform: "translateX(2px)" },
+        },
+        "pulse-glow": {
+          "0%, 100%": { boxShadow: "0 0 0 0 rgba(0, 208, 156, 0)" },
+          "50%": { boxShadow: "0 0 12px 2px rgba(0, 208, 156, 0.3)" },
+        },
+        "pulse-red": {
+          "0%, 100%": { boxShadow: "0 0 0 0 rgba(235, 91, 60, 0)" },
+          "50%": { boxShadow: "0 0 12px 2px rgba(235, 91, 60, 0.3)" },
+        },
+        "fade-in": {
+          "0%": { opacity: "0", transform: "translateY(4px)" },
+          "100%": { opacity: "1", transform: "translateY(0)" },
+        },
+      },
+      animation: {
+        shimmer: "shimmer 1s ease-in-out",
+        shake: "shake 0.4s ease-in-out",
+        "pulse-glow": "pulse-glow 2s ease-in-out infinite",
+        "pulse-red": "pulse-red 2s ease-in-out infinite",
+        "fade-in": "fade-in 0.2s ease-out",
+      },
+    },
+  },
+  plugins: [],
+};
