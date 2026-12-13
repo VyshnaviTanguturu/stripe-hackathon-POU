@@ -7,8 +7,8 @@ from typing import Optional
 
 class Settings(BaseSettings):
     # Database
-    database_url: str = "postgresql+psycopg://pou:pou@localhost:5434/pou"
-
+    #database_url: str = "postgresql+psycopg://pou:pou@localhost:5434/pou"
+    database_url: str = "postgresql+psycopg://neondb_owner:npg_GYw9uK7PkNfs@ep-flat-sea-awh5dt9t-pooler.c-12.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
     # Stripe
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""
