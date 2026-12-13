@@ -1,10 +1,10 @@
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronDown, Mic, Languages, PenTool } from "lucide-react";
+import { ChevronDown, Bot, Languages, PenTool } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 const merchants = [
-  { id: "voicenow", name: "VoiceNow", tagline: "Speech-to-text API", icon: Mic },
+  { id: "agentnow", name: "AgentNow", tagline: "AI Agent Platform", icon: Bot },
   { id: "linguaapi", name: "LinguaAPI", tagline: "Translation platform", icon: Languages },
   { id: "scribeai", name: "ScribeAI", tagline: "Document processing", icon: PenTool },
 ];

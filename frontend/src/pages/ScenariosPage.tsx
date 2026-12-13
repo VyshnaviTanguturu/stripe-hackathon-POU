@@ -20,7 +20,7 @@ interface BuyersResponse {
   buyers: Buyer[];
 }
 
-const TENANT = "voicenow";
+const TENANT = "agentnow";
 
 export default function ScenariosPage() {
   const { data, isLoading, error } = useQuery<BuyersResponse>({

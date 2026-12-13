@@ -1,7 +1,7 @@
 import { useParams } from "react-router-dom";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiFetch } from "../api/client";
-import { money, minutes as fmtMinutes, shortHash } from "../lib/format";
+import { money, tokens as fmtTokens, shortHash } from "../lib/format";
 import {
   Shield,
   ShieldCheck,
@@ -19,11 +19,11 @@ interface ReceiptData {
   buyer_name: string;
   period_start: string;
   period_end: string;
-  minutes: number;
+  tokens: number;
   amount_cents: number;
   seal_count: number;
   period_root: string;
-  breakdown: Record<string, { minutes: number; seal_count: number }>;
+  breakdown: Record<string, { tokens: number; seal_count: number }>;
   summary: { sentences: { text: string }[] } | null;
   stamped: boolean;
   hosted_invoice_url: string | null;
@@ -86,8 +86,8 @@ export default function PublicReceipt() {
     );
   }
 
-  const maxMinutes = Math.max(
-    ...Object.values(receipt.breakdown || {}).map((d) => d.minutes),
+  const maxTokens = Math.max(
+    ...Object.values(receipt.breakdown || {}).map((d) => d.tokens),
     1
   );
 
@@ -147,7 +147,7 @@ export default function PublicReceipt() {
                 {money(receipt.amount_cents)}
               </div>
               <div className="text-sm text-gray-500 tabular-nums">
-                {fmtMinutes(receipt.minutes)}
+                {fmtTokens(receipt.tokens)}
               </div>
             </div>
           </div>
@@ -168,7 +168,7 @@ export default function PublicReceipt() {
                             {projectName}
                           </span>
                           <span className="text-gray-500 tabular-nums">
-                            {fmtMinutes(data.minutes)} · {data.seal_count}{" "}
+                            {fmtTokens(data.tokens)} · {data.seal_count}{" "}
                             seals
                           </span>
                         </div>
@@ -176,7 +176,7 @@ export default function PublicReceipt() {
                           <div
                             className="h-full bg-gradient-to-r from-teal to-emerald-400 rounded-full transition-all duration-500"
                             style={{
-                              width: `${(data.minutes / maxMinutes) * 100}%`,
+                              width: `${(data.tokens / maxTokens) * 100}%`,
                             }}
                           />
                         </div>

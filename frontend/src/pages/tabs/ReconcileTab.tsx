@@ -1,7 +1,7 @@
 import { useParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../../api/client";
-import { money, minutes as fmtMinutes } from "../../lib/format";
+import { money, tokens as fmtTokens } from "../../lib/format";
 import { RefreshCw, AlertTriangle, Check, X, Scale } from "lucide-react";
 import { useState } from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -87,9 +87,9 @@ interface ReconData {
   latest_run: {
     id: string;
     status: string;
-    ledger_minutes: number;
-    forwarded_minutes: number;
-    stripe_minutes: number | null;
+    ledger_tokens: number;
+    forwarded_tokens: number;
+    stripe_tokens: number | null;
     preview_usage_cents: number | null;
     preview_total_cents: number | null;
     expected_cents: number;
@@ -103,7 +103,7 @@ interface ReconData {
   findings: {
     id: string;
     type: string;
-    delta_minutes: number;
+    delta_tokens: number;
     delta_cents: number;
     identifiers: string[];
     proposed_action: string;
@@ -198,8 +198,8 @@ export default function ReconcileTab() {
               Sealed by ProofOfUse
             </p>
             <CountUp
-              value={run.ledger_minutes}
-              format={fmtMinutes}
+              value={run.ledger_tokens}
+              format={fmtTokens}
               className="text-2xl font-semibold text-t-primary"
             />
             <p className="text-xs text-t-muted mt-1">
@@ -218,15 +218,15 @@ export default function ReconcileTab() {
               Stripe meter
             </p>
             <CountUp
-              value={run.stripe_minutes ?? 0}
+              value={run.stripe_tokens ?? 0}
               format={(n) =>
-                run.stripe_minutes !== null ? fmtMinutes(n) : "—"
+                run.stripe_tokens !== null ? fmtTokens(n) : "—"
               }
               className="text-2xl font-semibold text-t-primary"
             />
-            {!matched && run.stripe_minutes !== null && (
+            {!matched && run.stripe_tokens !== null && (
               <p className="text-xs text-danger font-semibold mt-1">
-                +{fmtMinutes(run.stripe_minutes - run.ledger_minutes)}
+                +{fmtTokens(run.stripe_tokens - run.ledger_tokens)}
               </p>
             )}
           </div>
@@ -267,7 +267,7 @@ export default function ReconcileTab() {
                   {f.type}
                 </span>
                 <span className="text-xs text-danger font-medium">
-                  +{fmtMinutes(f.delta_minutes)} · +{money(f.delta_cents)}
+                  +{fmtTokens(f.delta_tokens)} · +{money(f.delta_cents)}
                 </span>
                 <StatusBadge status={f.status} className="ml-auto" />
               </div>

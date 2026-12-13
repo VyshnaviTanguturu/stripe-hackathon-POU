@@ -15,20 +15,24 @@ from app.services.notary import notary_sig, verify_notary_sig
 from app.services.merkle import merkle_root, short_root
 
 
-def _make_record(seq: int, minutes: str = "5.000", completed_at: str = "2026-12-01T10:00:00Z"):
+def _make_record(seq: int, tokens: str = "5.000", completed_at: str = "2026-12-01T10:00:00Z"):
     return {
-        "tenant_id": "voicenow",
+        "tenant_id": "agentnow",
         "stripe_customer_id": "cus_test",
         "buyer_ref": "acme",
         "seq": seq,
         "job_id": f"job_{seq:04d}",
         "batch_id": None,
-        "minutes": minutes,
+        "tokens": tokens,
+        "model": "claude-haiku-4-20250514",
+        "input_tokens": 2500,
+        "output_tokens": 1200,
+        "tool_calls": 1,
         "completed_at": completed_at,
         "api_key_id": "key_a91",
         "ip": "203.0.113.24",
         "project": "support-assist",
-        "output_hash": output_hash(f"job_{seq:04d}", minutes),
+        "output_hash": output_hash(f"job_{seq:04d}", tokens),
     }
 
 
@@ -39,10 +43,10 @@ class TestCanonical:
         assert canonical(r1) == canonical(r2)
 
     def test_decimal_format(self):
-        r = _make_record(1, minutes="5")
+        r = _make_record(1, tokens="5")
         c = canonical(r)
         parsed = json.loads(c)
-        assert parsed["minutes"] == "5.000"
+        assert parsed["tokens"] == "5.000"
 
     def test_utc_format(self):
         r = _make_record(1, completed_at=datetime(2026, 12, 1, 10, 0, 0, tzinfo=timezone.utc))
@@ -66,7 +70,7 @@ class TestChain:
         assert result["ok"] is True
         assert result["checked"] == 3
 
-    def test_changing_minutes_breaks_chain(self):
+    def test_changing_tokens_breaks_chain(self):
         prev = GENESIS
         seals = []
         for i in range(1, 4):
@@ -77,7 +81,7 @@ class TestChain:
             prev = h
 
         # Tamper with seal #2: change canonical but keep old hash
-        r2_tampered = _make_record(2, minutes="50.000")
+        r2_tampered = _make_record(2, tokens="50.000")
         seals[1]["canonical"] = canonical(r2_tampered)
         # Don't update hash — this simulates tamper
 
@@ -88,11 +92,11 @@ class TestChain:
 
 class TestNotary:
     def test_notary_sig_verifies(self):
-        sig = notary_sig("voicenow", "seal_001", "abc123", "2026-12-01T10:00:00Z")
-        assert verify_notary_sig("voicenow", "seal_001", "abc123", "2026-12-01T10:00:00Z", sig)
+        sig = notary_sig("agentnow", "seal_001", "abc123", "2026-12-01T10:00:00Z")
+        assert verify_notary_sig("agentnow", "seal_001", "abc123", "2026-12-01T10:00:00Z", sig)
 
     def test_wrong_seal_fails(self):
-        sig = notary_sig("voicenow", "seal_001", "abc123", "2026-12-01T10:00:00Z")
+        sig = notary_sig("agentnow", "seal_001", "abc123", "2026-12-01T10:00:00Z")
         assert not verify_notary_sig("voicenow", "seal_002", "abc123", "2026-12-01T10:00:00Z", sig)
 
 

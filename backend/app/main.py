@@ -18,11 +18,11 @@ app.add_middleware(
 )
 
 # -- Routers --
-from app.routers import sdk, webhooks, voicenow, merchants, demo  # noqa: E402
+from app.routers import sdk, webhooks, agentnow, merchants, demo  # noqa: E402
 
 app.include_router(sdk.router)
 app.include_router(webhooks.router)
-app.include_router(voicenow.router)
+app.include_router(agentnow.router)
 app.include_router(merchants.router)
 app.include_router(demo.router)
 

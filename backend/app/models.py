@@ -78,7 +78,7 @@ class Seal(Base):
     seq = Column(Integer, nullable=False)
     job_id = Column(Text, nullable=False)
     batch_id = Column(Text)
-    minutes = Column(Numeric(12, 3), nullable=False)
+    tokens = Column(Numeric(12, 3), nullable=False)
     completed_at = Column(DateTime(timezone=True), nullable=False)
     api_key_id = Column(Text, nullable=False)
     ip = Column(INET, nullable=False)
@@ -125,9 +125,9 @@ class ReconRun(Base):
     buyer_id = Column(Text, ForeignKey("pou.buyers.id"), nullable=False)
     period_start = Column(DateTime(timezone=True), nullable=False)
     period_end = Column(DateTime(timezone=True), nullable=False)
-    ledger_minutes = Column(Numeric(12, 3), nullable=False)
-    forwarded_minutes = Column(Numeric(12, 3), nullable=False)
-    stripe_minutes = Column(Numeric(12, 3))
+    ledger_tokens = Column(Numeric(12, 3), nullable=False)
+    forwarded_tokens = Column(Numeric(12, 3), nullable=False)
+    stripe_tokens = Column(Numeric(12, 3))
     preview_usage_cents = Column(Integer)
     preview_total_cents = Column(Integer)
     expected_cents = Column(Integer, nullable=False)
@@ -148,7 +148,7 @@ class Finding(Base):
     tenant_id = Column(Text, nullable=False)
     buyer_id = Column(Text, ForeignKey("pou.buyers.id"), nullable=False)
     type = Column(Text, nullable=False)
-    delta_minutes = Column(Numeric(12, 3), nullable=False)
+    delta_tokens = Column(Numeric(12, 3), nullable=False)
     delta_cents = Column(Integer, nullable=False)
     identifiers = Column(ARRAY(Text), nullable=False)
     seal_ids = Column(ARRAY(Text), nullable=False)
@@ -189,7 +189,7 @@ class Receipt(Base):
     charge_id = Column(Text)
     period_start = Column(DateTime(timezone=True), nullable=False)
     period_end = Column(DateTime(timezone=True), nullable=False)
-    minutes = Column(Numeric(12, 3), nullable=False)
+    tokens = Column(Numeric(12, 3), nullable=False)
     amount_cents = Column(Integer, nullable=False)
     seal_count = Column(Integer, nullable=False)
     period_root = Column(Text, nullable=False)
@@ -336,17 +336,22 @@ class AiCache(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
-# ===== voicenow schema =====
+# ===== agentnow schema =====
 
-class VoiceNowJob(Base):
-    __tablename__ = "jobs"
-    __table_args__ = {"schema": "voicenow"}
+class AgentNowRun(Base):
+    __tablename__ = "runs"
+    __table_args__ = {"schema": "agentnow"}
 
     id = Column(Text, primary_key=True)
     buyer_ref = Column(Text, nullable=False)
     stripe_customer_id = Column(Text, nullable=False)
-    filename = Column(Text, nullable=False)
-    minutes = Column(Numeric(12, 3), nullable=False)
+    task = Column(Text, nullable=False)
+    model = Column(Text, nullable=False)
+    input_tokens = Column(Integer, nullable=False)
+    output_tokens = Column(Integer, nullable=False)
+    tool_calls = Column(Integer, nullable=False, server_default="0")
+    cost_cents = Column(Numeric(12, 4), nullable=False)
+    tokens = Column(Numeric(12, 3), nullable=False)
     project = Column(Text, nullable=False)
     batch_id = Column(Text)
     status = Column(Text, nullable=False)
@@ -354,11 +359,11 @@ class VoiceNowJob(Base):
     completed_at = Column(DateTime(timezone=True))
 
 
-class VoiceNowLocalSeal(Base):
+class AgentNowLocalSeal(Base):
     __tablename__ = "local_seals"
     __table_args__ = (
         UniqueConstraint("buyer_ref", "seq"),
-        {"schema": "voicenow"},
+        {"schema": "agentnow"},
     )
 
     seal_id = Column(Text, primary_key=True)

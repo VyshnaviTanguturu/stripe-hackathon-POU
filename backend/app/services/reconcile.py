@@ -17,10 +17,10 @@ from app.services.activity import log_activity
 
 
 def get_event_name_and_meter(db: Session) -> Tuple[str, Optional[str]]:
-    event_name_row = db.query(Setting).filter(Setting.key == "meter_vn_event_name").first()
-    meter_row = db.query(Setting).filter(Setting.key == "meter_vn").first()
+    event_name_row = db.query(Setting).filter(Setting.key == "meter_an_event_name").first()
+    meter_row = db.query(Setting).filter(Setting.key == "meter_an").first()
     return (
-        event_name_row.value if event_name_row else "vn_transcription_minutes",
+        event_name_row.value if event_name_row else "agent_tokens",
         meter_row.value if meter_row else None,
     )
 
@@ -43,15 +43,15 @@ def run_reconcile(db: Session, buyer_id: str) -> dict:
     period_start, period_end = period
     event_name, meter_id = get_event_name_and_meter(db)
 
-    # L: sum of sealed minutes in period
-    ledger_minutes = db.query(func.coalesce(func.sum(Seal.minutes), Decimal(0))).filter(
+    # L: sum of sealed tokens in period
+    ledger_tokens = db.query(func.coalesce(func.sum(Seal.tokens), Decimal(0))).filter(
         Seal.buyer_id == buyer_id,
         Seal.completed_at >= period_start,
         Seal.completed_at < period_end,
     ).scalar()
 
     # F: sum of forwarded values
-    forwarded_minutes = db.query(func.coalesce(func.sum(MeterForward.value), Decimal(0))).filter(
+    forwarded_tokens = db.query(func.coalesce(func.sum(MeterForward.value), Decimal(0))).filter(
         MeterForward.buyer_id == buyer_id,
         MeterForward.status == "sent",
         MeterForward.event_timestamp >= period_start,
@@ -59,7 +59,7 @@ def run_reconcile(db: Session, buyer_id: str) -> dict:
     ).scalar()
 
     # S: Stripe meter event summaries
-    stripe_minutes = None
+    stripe_tokens = None
     preview_usage_cents = None
     preview_total_cents = None
 
@@ -74,7 +74,7 @@ def run_reconcile(db: Session, buyer_id: str) -> dict:
                     "end_time": int(period_end.timestamp()),
                 },
             )
-            stripe_minutes = Decimal(str(sum(float(s.aggregated_value) for s in summaries.data))) if summaries.data else Decimal(0)
+            stripe_tokens = Decimal(str(sum(float(s.aggregated_value) for s in summaries.data))) if summaries.data else Decimal(0)
 
         if buyer.stripe_subscription_id:
             preview = client.invoices.create_preview(params={
@@ -90,14 +90,14 @@ def run_reconcile(db: Session, buyer_id: str) -> dict:
         pass  # Non-fatal
 
     # Expected cents
-    expected_cents = int(ledger_minutes * buyer.unit_amount_cents)
+    expected_cents = int(ledger_tokens * buyer.unit_amount_cents)
 
     # Determine status
-    if ledger_minutes == 0 and (stripe_minutes is None or stripe_minutes == 0):
+    if ledger_tokens == 0 and (stripe_tokens is None or stripe_tokens == 0):
         status = "no_usage"
-    elif stripe_minutes is not None and stripe_minutes == ledger_minutes:
+    elif stripe_tokens is not None and stripe_tokens == ledger_tokens:
         status = "matched"
-    elif stripe_minutes is None:
+    elif stripe_tokens is None:
         status = "pending_aggregation"
     else:
         status = "mismatch"
@@ -112,9 +112,9 @@ def run_reconcile(db: Session, buyer_id: str) -> dict:
         MeterForward.event_timestamp < period_end,
     ).all()
 
-    if status == "mismatch" and stripe_minutes is not None:
+    if status == "mismatch" and stripe_tokens is not None:
         # --- DUPLICATE_USAGE: S > L, check for duplicate forwards ---
-        if stripe_minutes > ledger_minutes:
+        if stripe_tokens > ledger_tokens:
             seal_to_forwards = {}
             for fwd in active_forwards:
                 for sid in (fwd.seal_ids or []):
@@ -127,8 +127,8 @@ def run_reconcile(db: Session, buyer_id: str) -> dict:
                         duplicate_identifiers.add(f)
 
             if duplicate_identifiers:
-                delta_minutes = stripe_minutes - ledger_minutes
-                delta_cents = int(delta_minutes * buyer.unit_amount_cents)
+                delta_tokens = stripe_tokens - ledger_tokens
+                delta_cents = int(delta_tokens * buyer.unit_amount_cents)
                 dup_forwards = [f for f in active_forwards if f.identifier in duplicate_identifiers]
                 dup_seal_ids = []
                 for f in dup_forwards:
@@ -136,7 +136,7 @@ def run_reconcile(db: Session, buyer_id: str) -> dict:
 
                 findings.append({
                     "type": "DUPLICATE_USAGE",
-                    "delta_minutes": delta_minutes,
+                    "delta_tokens": delta_tokens,
                     "delta_cents": delta_cents,
                     "identifiers": list(duplicate_identifiers),
                     "seal_ids": list(set(dup_seal_ids)),
@@ -157,9 +157,9 @@ def run_reconcile(db: Session, buyer_id: str) -> dict:
                 })
 
         # --- MISSING_USAGE: S < L, sealed locally but Stripe shows less ---
-        if stripe_minutes < ledger_minutes:
-            delta_minutes = ledger_minutes - stripe_minutes
-            delta_cents = int(delta_minutes * buyer.unit_amount_cents)
+        if stripe_tokens < ledger_tokens:
+            delta_tokens = ledger_tokens - stripe_tokens
+            delta_cents = int(delta_tokens * buyer.unit_amount_cents)
             # Check for failed forwards
             failed_forwards = db.query(MeterForward).filter(
                 MeterForward.buyer_id == buyer_id,
@@ -169,39 +169,39 @@ def run_reconcile(db: Session, buyer_id: str) -> dict:
             ).all()
             findings.append({
                 "type": "MISSING_USAGE",
-                "delta_minutes": delta_minutes,
+                "delta_tokens": delta_tokens,
                 "delta_cents": delta_cents,
                 "identifiers": [f.identifier for f in failed_forwards],
                 "seal_ids": [],
                 "proposed_action": "investigate",
                 "facts": {
-                    "ledger_minutes": float(ledger_minutes),
-                    "stripe_minutes": float(stripe_minutes),
+                    "ledger_tokens": float(ledger_tokens),
+                    "stripe_tokens": float(stripe_tokens),
                     "failed_forwards": len(failed_forwards),
                 },
             })
 
     # --- ORPHAN_USAGE: F > L, more forwarded than sealed ---
-    if forwarded_minutes > ledger_minutes and ledger_minutes > 0:
-        orphan_delta = forwarded_minutes - ledger_minutes
+    if forwarded_tokens > ledger_tokens and ledger_tokens > 0:
+        orphan_delta = forwarded_tokens - ledger_tokens
         orphan_cents = int(orphan_delta * buyer.unit_amount_cents)
         if orphan_cents > 0:
             findings.append({
                 "type": "ORPHAN_USAGE",
-                "delta_minutes": orphan_delta,
+                "delta_tokens": orphan_delta,
                 "delta_cents": orphan_cents,
                 "identifiers": [f.identifier for f in active_forwards],
                 "seal_ids": [],
                 "proposed_action": "cancel_meter_events",
                 "facts": {
-                    "forwarded_minutes": float(forwarded_minutes),
-                    "ledger_minutes": float(ledger_minutes),
+                    "forwarded_tokens": float(forwarded_tokens),
+                    "ledger_tokens": float(ledger_tokens),
                     "forward_count": len(active_forwards),
                 },
             })
 
     # Risk score
-    risk_result = compute_risk(db, buyer, ledger_minutes, stripe_minutes, preview_total_cents, period_start, period_end)
+    risk_result = compute_risk(db, buyer, ledger_tokens, stripe_tokens, preview_total_cents, period_start, period_end)
 
     # Create run
     run = ReconRun(
@@ -209,9 +209,9 @@ def run_reconcile(db: Session, buyer_id: str) -> dict:
         buyer_id=buyer_id,
         period_start=period_start,
         period_end=period_end,
-        ledger_minutes=ledger_minutes,
-        forwarded_minutes=forwarded_minutes,
-        stripe_minutes=stripe_minutes,
+        ledger_tokens=ledger_tokens,
+        forwarded_tokens=forwarded_tokens,
+        stripe_tokens=stripe_tokens,
         preview_usage_cents=preview_usage_cents,
         preview_total_cents=preview_total_cents,
         expected_cents=expected_cents,
@@ -226,7 +226,7 @@ def run_reconcile(db: Session, buyer_id: str) -> dict:
     seals_map = {}
     forwards_map = {}
     for s in db.query(Seal).filter(Seal.buyer_id == buyer_id, Seal.completed_at >= period_start, Seal.completed_at < period_end).all():
-        seals_map[s.seal_id] = {"seal_id": s.seal_id, "minutes": float(s.minutes), "project": s.project}
+        seals_map[s.seal_id] = {"seal_id": s.seal_id, "tokens": float(s.tokens), "project": s.project}
     for f in active_forwards:
         forwards_map[f.identifier] = {"identifier": f.identifier, "value": float(f.value)}
 
@@ -238,7 +238,7 @@ def run_reconcile(db: Session, buyer_id: str) -> dict:
             tenant_id=buyer.tenant_id,
             buyer_id=buyer_id,
             type=fd["type"],
-            delta_minutes=fd["delta_minutes"],
+            delta_tokens=fd["delta_tokens"],
             delta_cents=fd["delta_cents"],
             identifiers=fd["identifiers"],
             seal_ids=fd["seal_ids"],

@@ -168,7 +168,7 @@ def _handle_invoice_created(db: Session, invoice: dict, hat: Optional[str]):
     invoice_id = invoice.get("id", "")
     log_activity(db, "invoice", f"Invoice created: {invoice_id} (hat {hat})", ref=invoice_id)
 
-    # Only process Hat B (VoiceNow → buyer) invoices
+    # Only process Hat B (AgentNow → buyer) invoices
     if hat == "A":
         return
 
@@ -359,7 +359,7 @@ def _handle_dispute_created(db: Session, dispute_obj: dict, hat: Optional[str]):
 
     d = Dispute(
         id=dispute_id,
-        tenant_id=tenant_id or "voicenow",
+        tenant_id=tenant_id or "agentnow",
         buyer_id=buyer.id if buyer else None,
         receipt_id=receipt_id,
         charge_id=charge_id,

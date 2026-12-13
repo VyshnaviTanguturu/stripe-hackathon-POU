@@ -21,7 +21,7 @@ interface BuyerDetail {
 }
 
 export default function CustomerDetail() {
-  const { tenantId = "voicenow", buyerId = "" } = useParams();
+  const { tenantId = "agentnow", buyerId = "" } = useParams();
 
   const { data: buyer } = useQuery<BuyerDetail>({
     queryKey: ["buyer", buyerId],

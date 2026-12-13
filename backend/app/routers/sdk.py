@@ -32,7 +32,11 @@ class SealInput(BaseModel):
     seq: int
     job_id: str
     batch_id: Optional[str] = None
-    minutes: str
+    tokens: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+    tool_calls: int
     completed_at: str
     api_key_id: str
     ip: str
@@ -138,7 +142,11 @@ def notarise_seals(req: SealsRequest, db: Session = Depends(get_db)):
             "seq": s.seq,
             "job_id": s.job_id,
             "batch_id": s.batch_id,
-            "minutes": s.minutes,
+            "tokens": s.tokens,
+            "model": s.model,
+            "input_tokens": s.input_tokens,
+            "output_tokens": s.output_tokens,
+            "tool_calls": s.tool_calls,
             "completed_at": s.completed_at,
             "api_key_id": s.api_key_id,
             "ip": s.ip,
@@ -165,7 +173,7 @@ def notarise_seals(req: SealsRequest, db: Session = Depends(get_db)):
             seq=s.seq,
             job_id=s.job_id,
             batch_id=s.batch_id,
-            minutes=s.minutes,
+            tokens=s.tokens,
             completed_at=s.completed_at,
             api_key_id=s.api_key_id,
             ip=s.ip,

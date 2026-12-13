@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     azure_openai_api_version: str = "2025-01-01-preview"
     ai_timeout_seconds: int = 8
 
+    # Anthropic (optional — for real Claude calls in AgentNow)
+    anthropic_api_key: str = ""
+
     # Notary
     notary_hmac_key: str = ""
 

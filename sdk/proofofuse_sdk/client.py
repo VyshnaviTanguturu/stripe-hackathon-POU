@@ -24,32 +24,32 @@ class ForwardResult:
     mode: str
 
 
-class VoiceNowLocalStore:
-    """Interface to store seals in voicenow.local_seals."""
+class AgentNowLocalStore:
+    """Interface to store seals in agentnow.local_seals."""
 
     def __init__(self, db_session):
         self.db = db_session
 
     def get_last_seal(self, buyer_ref: str):
-        from app.models import VoiceNowLocalSeal
+        from app.models import AgentNowLocalSeal
         return (
-            self.db.query(VoiceNowLocalSeal)
-            .filter(VoiceNowLocalSeal.buyer_ref == buyer_ref)
-            .order_by(VoiceNowLocalSeal.seq.desc())
+            self.db.query(AgentNowLocalSeal)
+            .filter(AgentNowLocalSeal.buyer_ref == buyer_ref)
+            .order_by(AgentNowLocalSeal.seq.desc())
             .first()
         )
 
     def save_seal(self, seal_data: dict):
-        from app.models import VoiceNowLocalSeal
-        row = VoiceNowLocalSeal(**seal_data)
+        from app.models import AgentNowLocalSeal
+        row = AgentNowLocalSeal(**seal_data)
         self.db.add(row)
         self.db.flush()
 
 
 class ProofOfUseClient:
-    """SDK client that VoiceNow's backend calls."""
+    """SDK client that AgentNow's backend calls."""
 
-    def __init__(self, base_url: str, sdk_key: str, tenant_id: str, local_store: VoiceNowLocalStore):
+    def __init__(self, base_url: str, sdk_key: str, tenant_id: str, local_store: AgentNowLocalStore):
         self.base_url = base_url.rstrip("/")
         self.sdk_key = sdk_key
         self.tenant_id = tenant_id
@@ -76,7 +76,7 @@ class ProofOfUseClient:
         for i, job in enumerate(jobs):
             seq = prev_seq + 1 + i
             seal_id = f"seal_{buyer_ref}_{seq:06d}"
-            minutes_str = f"{job['minutes']:.3f}"
+            tokens_str = f"{job['tokens']:.3f}"
 
             record = {
                 "tenant_id": self.tenant_id,
@@ -85,12 +85,16 @@ class ProofOfUseClient:
                 "seq": seq,
                 "job_id": job["id"],
                 "batch_id": job.get("batch_id"),
-                "minutes": minutes_str,
+                "tokens": tokens_str,
+                "model": job["model"],
+                "input_tokens": job["input_tokens"],
+                "output_tokens": job["output_tokens"],
+                "tool_calls": job["tool_calls"],
                 "completed_at": to_utc_iso(job["completed_at"]),
                 "api_key_id": job["api_key_id"],
                 "ip": job["ip"],
                 "project": job["project"],
-                "output_hash": output_hash(job["id"], minutes_str),
+                "output_hash": output_hash(job["id"], tokens_str),
             }
 
             canon = canonical(record)
@@ -101,7 +105,11 @@ class ProofOfUseClient:
                 "seq": seq,
                 "job_id": job["id"],
                 "batch_id": job.get("batch_id"),
-                "minutes": minutes_str,
+                "tokens": tokens_str,
+                "model": job["model"],
+                "input_tokens": job["input_tokens"],
+                "output_tokens": job["output_tokens"],
+                "tool_calls": job["tool_calls"],
                 "completed_at": to_utc_iso(job["completed_at"]),
                 "api_key_id": job["api_key_id"],
                 "ip": job["ip"],
@@ -185,7 +193,6 @@ class ProofOfUseClient:
                 if resp.status_code in (200, 201):
                     return resp.json()
                 if resp.status_code == 409:
-                    # Could be SEQ_GAP, CHAIN_MISMATCH, or DOUBLE_CLAIM
                     data = resp.json()
                     detail = data.get("detail", data)
                     if isinstance(detail, dict):

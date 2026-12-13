@@ -60,7 +60,7 @@ interface DisputeData {
   evidence_items: EvidenceItem[];
   win_strength: { strength: "strong" | "medium" | "weak"; reason: string };
   summary: {
-    sealed_minutes: number;
+    sealed_tokens: number;
     seal_count: number;
     chain_status: string;
     evidence_count: number;
@@ -92,7 +92,7 @@ function humanizeField(field: string): string {
 }
 
 export default function DisputeDetail() {
-  const { tenantId = "voicenow", disputeId = "" } = useParams();
+  const { tenantId = "agentnow", disputeId = "" } = useParams();
   const qc = useQueryClient();
 
   // Drawer & dialog state
@@ -237,10 +237,10 @@ export default function DisputeDetail() {
                 </div>
                 <div>
                   <p className="text-xs text-t-muted uppercase tracking-wider mb-1">
-                    Sealed Minutes
+                    Sealed Tokens
                   </p>
                   <p className="text-sm font-semibold text-mint tabular-nums">
-                    {formatNumber(dispute.summary.sealed_minutes)}
+                    {formatNumber(dispute.summary.sealed_tokens)}
                   </p>
                 </div>
                 <div>

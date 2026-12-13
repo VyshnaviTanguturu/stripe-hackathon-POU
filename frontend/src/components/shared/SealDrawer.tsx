@@ -12,7 +12,7 @@ interface SealData {
   seq: number;
   job_id: string;
   batch_id: string | null;
-  minutes: number;
+  tokens: number;
   completed_at: string;
   project: string;
   api_key_id: string;
@@ -104,11 +104,11 @@ export function SealDrawer({ sealId, open, onOpenChange }: SealDrawerProps) {
                         value={seal.project}
                       />
 
-                      {/* Minutes */}
+                      {/* Tokens */}
                       <Row
                         icon={<Clock className="w-4 h-4 text-t-muted" />}
-                        label="Minutes"
-                        value={`${seal.minutes} min`}
+                        label="Tokens"
+                        value={`${Math.round(seal.tokens * 1000).toLocaleString()} tokens`}
                       />
 
                       {/* Seal Hash */}

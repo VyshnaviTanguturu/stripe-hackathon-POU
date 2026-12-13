@@ -8,7 +8,7 @@ interface SealBlockProps {
   sealId: string;
   hash: string;
   seq: number;
-  minutes?: number;
+  tokens?: number;
   project?: string;
   isNew?: boolean;
   isTampered?: boolean;
@@ -19,7 +19,7 @@ export function SealBlock({
   sealId,
   hash,
   seq,
-  minutes,
+  tokens,
   project,
   isNew = false,
   isTampered = false,
@@ -45,10 +45,10 @@ export function SealBlock({
         <span className="text-xs font-medium text-t-secondary">#{seq}</span>
       </div>
       <HashDisplay hash={hash} className="text-[10px]" />
-      {(minutes || project) && (
+      {(tokens || project) && (
         <div className="mt-1 text-[10px] text-t-muted">
-          {minutes && <span>{minutes} min</span>}
-          {minutes && project && <span> · </span>}
+          {tokens && <span>{Math.round(tokens * 1000).toLocaleString()} tokens</span>}
+          {tokens && project && <span> · </span>}
           {project && <span>{project}</span>}
         </div>
       )}

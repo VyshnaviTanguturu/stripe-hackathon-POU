@@ -18,7 +18,7 @@ interface Merchant {
 }
 
 export default function BillingPage() {
-  const { tenantId = "voicenow" } = useParams();
+  const { tenantId = "agentnow" } = useParams();
 
   const { data: merchants = [] } = useQuery<Merchant[]>({
     queryKey: ["merchants"],

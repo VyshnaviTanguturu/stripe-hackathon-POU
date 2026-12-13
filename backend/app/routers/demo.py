@@ -37,7 +37,7 @@ def demo_status(db: Session = Depends(get_db)):
         except Exception:
             pass
 
-    tenant = db.query(Tenant).filter(Tenant.id == "voicenow").first()
+    tenant = db.query(Tenant).filter(Tenant.id == "agentnow").first()
 
     return {
         "clock_id": clock_id,
@@ -187,12 +187,12 @@ def use_normal_card(db: Session = Depends(get_db)):
 def setup_status(db: Session = Depends(get_db)):
     """Check all required Stripe objects exist."""
     required_keys = [
-        "product_vn", "meter_vn", "price_vn_standard", "price_vn_volume",
+        "product_an", "meter_an", "price_an_standard", "price_an_volume",
         "clock_acme", "cus_acme", "cus_globex", "cus_initech",
         "sub_acme", "sub_globex", "sub_initech",
         "product_pou", "meter_pou_seals", "meter_pou_packs",
         "price_pou_monthly", "price_pou_seals", "price_pou_packs",
-        "cus_voicenow",
+        "cus_agentnow",
     ]
 
     settings_map = {}
@@ -212,7 +212,7 @@ def setup_status(db: Session = Depends(get_db)):
 def reset_demo(db: Session = Depends(get_db)):
     """Reset all transactional data, keeping settings/tenants/buyers."""
     from app.models import (
-        VoiceNowJob, VoiceNowLocalSeal, Seal, MeterForward, ReconRun, Finding,
+        AgentNowRun, AgentNowLocalSeal, Seal, MeterForward, ReconRun, Finding,
         Approval, Receipt, ReceiptView, ReceiptQuestion, Dispute, EvidenceItem,
         ActivityLog, AiCache, WebhookEvent, PlatformUsage, Document,
     )
@@ -221,7 +221,7 @@ def reset_demo(db: Session = Depends(get_db)):
     tables = [
         ReceiptQuestion, ReceiptView, EvidenceItem, Approval, Finding,
         ReconRun, Dispute, Receipt, PlatformUsage, MeterForward,
-        VoiceNowLocalSeal, Seal, VoiceNowJob, AiCache, WebhookEvent,
+        AgentNowLocalSeal, Seal, AgentNowRun, AiCache, WebhookEvent,
         ActivityLog, Document,
     ]
     deleted = {}
@@ -244,8 +244,8 @@ def reset_demo(db: Session = Depends(get_db)):
 
 @router.post("/seed-month1")
 def seed_month1(db: Session = Depends(get_db)):
-    """Create a batch of 10 jobs for Acme and reconcile."""
-    buyer = db.query(Buyer).filter(Buyer.tenant_id == "voicenow", Buyer.external_ref == "acme").first()
+    """Create a batch of 400 agent runs for Acme and reconcile."""
+    buyer = db.query(Buyer).filter(Buyer.tenant_id == "agentnow", Buyer.external_ref == "acme").first()
     if not buyer:
         raise HTTPException(404, "Acme buyer not found")
 
@@ -255,8 +255,7 @@ def seed_month1(db: Session = Depends(get_db)):
     # Create batch via internal API
     batch_resp = requests.post(f"{settings.internal_api_url}/api/voicenow/batches", json={
         "buyer_ref": "acme",
-        "count": 10,
-        "minutes": 5.0,
+        "count": 400,
         "project": "support-assist",
         "batch_id": batch_id,
     })
@@ -276,25 +275,29 @@ def seed_month1(db: Session = Depends(get_db)):
 
 # ===== Live Jobs =====
 
-@router.post("/live-jobs")
-def live_jobs(db: Session = Depends(get_db)):
-    """Create 3 quick jobs for Acme one at a time."""
-    buyer = db.query(Buyer).filter(Buyer.tenant_id == "voicenow", Buyer.external_ref == "acme").first()
+@router.post("/live-runs")
+def live_runs(db: Session = Depends(get_db)):
+    """Create 3 quick agent runs for Acme one at a time."""
+    buyer = db.query(Buyer).filter(Buyer.tenant_id == "agentnow", Buyer.external_ref == "acme").first()
     if not buyer:
         raise HTTPException(404, "Acme buyer not found")
 
     import requests
+    tasks = [
+        "Summarize these 3 support tickets",
+        "Draft a customer onboarding email",
+        "Analyze Q3 revenue trends from this spreadsheet",
+    ]
     results = []
     for i in range(3):
         resp = requests.post(f"{settings.internal_api_url}/api/voicenow/jobs", json={
             "buyer_ref": "acme",
-            "minutes": 3.0 + i,
+            "task": task,
             "project": "live-demo",
-            "filename": f"live-call-{i+1}.mp3",
         })
         results.append(resp.json())
 
-    return {"jobs": results, "count": len(results)}
+    return {"runs": results, "count": len(results)}
 
 
 # ===== Retry Bug Proxy =====
@@ -302,10 +305,10 @@ def live_jobs(db: Session = Depends(get_db)):
 @router.post("/retry-bug")
 def retry_bug_proxy(db: Session = Depends(get_db)):
     """Fire retry bug for the latest batch."""
-    from app.models import VoiceNowJob
-    latest = db.query(VoiceNowJob).filter(
-        VoiceNowJob.batch_id.isnot(None)
-    ).order_by(VoiceNowJob.created_at.desc()).first()
+    from app.models import AgentNowRun
+    latest = db.query(AgentNowRun).filter(
+        AgentNowRun.batch_id.isnot(None)
+    ).order_by(AgentNowRun.created_at.desc()).first()
 
     if not latest or not latest.batch_id:
         raise HTTPException(404, "No batch found")

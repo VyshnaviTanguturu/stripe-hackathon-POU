@@ -12,8 +12,8 @@ from app.services.activity import log_activity
 
 
 def get_event_name(db: Session) -> str:
-    row = db.query(Setting).filter(Setting.key == "meter_vn_event_name").first()
-    return row.value if row else "vn_transcription_minutes"
+    row = db.query(Setting).filter(Setting.key == "meter_an_event_name").first()
+    return row.value if row else "agent_tokens"
 
 
 def stripe_identifier(db: Session, identifier: str) -> str:
@@ -148,7 +148,7 @@ def forward_usage(
     _report_platform_usage(db, tenant_id, len(seal_ids), identifier)
 
     # 6. Activity
-    log_activity(db, "forward", f"Forwarded {value} min for {buyer_ref} ({identifier}) → {row.status}",
+    log_activity(db, "forward", f"Forwarded {value} units for {buyer_ref} ({identifier}) → {row.status}",
                  tenant_id=tenant_id, buyer_id=buyer.id, ref=identifier)
 
     db.commit()

@@ -1,7 +1,7 @@
 import { useParams } from "react-router-dom";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiFetch } from "../../api/client";
-import { minutes as fmtMinutes } from "../../lib/format";
+import { tokens as fmtTokens } from "../../lib/format";
 import {
   Shield,
   ShieldCheck,
@@ -32,13 +32,13 @@ import { SlideIn } from "@/components/motion/SlideIn";
 
 interface UsageData {
   seal_count: number;
-  total_minutes: number;
-  by_project: { project: string; minutes: number }[];
+  total_tokens: number;
+  by_project: { project: string; tokens: number }[];
   seals: {
     seal_id: string;
     seq: number;
     job_id: string;
-    minutes: number;
+    tokens: number;
     completed_at: string;
     project: string;
     seal_hash: string;
@@ -101,8 +101,8 @@ export default function UsageTab() {
     );
   }
 
-  const maxProjectMin = Math.max(
-    ...data.by_project.map((p) => p.minutes),
+  const maxProjectTokens = Math.max(
+    ...data.by_project.map((p) => p.tokens),
     1
   );
 
@@ -112,11 +112,11 @@ export default function UsageTab() {
       <div className="grid grid-cols-3 gap-4">
         <KpiCard
           label="Sealed this period"
-          value={data.total_minutes}
-          format={fmtMinutes}
+          value={data.total_tokens}
+          format={fmtTokens}
         />
         <KpiCard
-          label="Jobs"
+          label="Runs"
           value={data.seal_count}
           format={(n) => n.toLocaleString()}
         />
@@ -143,12 +143,12 @@ export default function UsageTab() {
                   <div
                     className="h-full bg-mint/80 rounded-full transition-all duration-500"
                     style={{
-                      width: `${(p.minutes / maxProjectMin) * 100}%`,
+                      width: `${(p.tokens / maxProjectTokens) * 100}%`,
                     }}
                   />
                 </div>
                 <span className="text-xs text-t-muted tabular-nums w-20 text-right">
-                  {fmtMinutes(p.minutes)}
+                  {fmtTokens(p.tokens)}
                 </span>
               </div>
             ))}
@@ -196,7 +196,7 @@ export default function UsageTab() {
                   sealId={s.seal_id}
                   hash={s.seal_hash}
                   seq={s.seq}
-                  minutes={s.minutes}
+                  tokens={s.tokens}
                   project={s.project}
                   isNew={i === 0}
                   isTampered={
@@ -239,7 +239,7 @@ export default function UsageTab() {
                     <div>
                       <p className="font-medium">Tamper detected</p>
                       <p className="text-t-secondary mt-1">
-                        {verify.data.local_mismatches[0].seal_id} — VoiceNow
+                        {verify.data.local_mismatches[0].seal_id} — AgentNow
                         says{" "}
                         {Object.entries(
                           verify.data.local_mismatches[0].diffs
@@ -290,7 +290,7 @@ export default function UsageTab() {
                 <TableRow>
                   <TableHead>Seal</TableHead>
                   <TableHead>Completed</TableHead>
-                  <TableHead className="text-right">Min</TableHead>
+                  <TableHead className="text-right">Tokens</TableHead>
                   <TableHead>Project</TableHead>
                   <TableHead>Hash</TableHead>
                   <TableHead>Notary</TableHead>
@@ -306,7 +306,7 @@ export default function UsageTab() {
                       {new Date(s.completed_at).toLocaleString()}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {s.minutes.toFixed(3)}
+                      {Math.round(s.tokens * 1000).toLocaleString()}
                     </TableCell>
                     <TableCell className="text-t-secondary">
                       {s.project}
@@ -371,7 +371,7 @@ export default function UsageTab() {
                       <MonoId id={f.identifier} truncate={24} />
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {fmtMinutes(f.value)}
+                      {fmtTokens(f.value)}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {f.seal_count}

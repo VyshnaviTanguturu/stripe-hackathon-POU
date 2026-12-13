@@ -29,7 +29,7 @@ interface DisputeRow {
 }
 
 export default function DisputesTab() {
-  const { tenantId = "voicenow", buyerId = "" } = useParams();
+  const { tenantId = "agentnow", buyerId = "" } = useParams();
   const navigate = useNavigate();
 
   const { data: disputes = [], isLoading } = useQuery<DisputeRow[]>({

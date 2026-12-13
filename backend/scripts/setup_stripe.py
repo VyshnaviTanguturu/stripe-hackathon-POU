@@ -157,33 +157,33 @@ def main():
         save_setting(db, "nuke_epoch", nuke_epoch)
         print(f"  Nuke epoch: {nuke_epoch}")
 
-        print("\n=== Hat B: VoiceNow billing ===")
+        print("\n=== Hat B: AgentNow billing ===")
 
         # Product
-        product_vn = find_or_create_product(client, "VN Transcription", "product_vn")
-        save_setting(db, "product_vn", product_vn)
+        product_an = find_or_create_product(client, "AgentNow AI", "product_an")
+        save_setting(db, "product_an", product_an)
 
         # Meter
-        meter_vn = find_or_create_meter(client, "VN transcription minutes", "vn_transcription_minutes")
-        save_setting(db, "meter_vn", meter_vn)
-        save_setting(db, "meter_vn_event_name", "vn_transcription_minutes")
+        meter_an = find_or_create_meter(client, "AgentNow token units", "agent_tokens")
+        save_setting(db, "meter_an", meter_an)
+        save_setting(db, "meter_an_event_name", "agent_tokens")
 
         # Prices
-        price_vn_standard = find_or_create_price(client, product_vn, "vn_standard", {
+        price_an_standard = find_or_create_price(client, product_an, "an_standard", {
             "currency": "usd",
             "unit_amount": 10,
-            "nickname": "Standard $0.10/min",
-            "recurring": {"interval": "month", "usage_type": "metered", "meter": meter_vn},
+            "nickname": "Standard $0.10/1K tokens",
+            "recurring": {"interval": "month", "usage_type": "metered", "meter": meter_an},
         })
-        save_setting(db, "price_vn_standard", price_vn_standard)
+        save_setting(db, "price_an_standard", price_an_standard)
 
-        price_vn_volume = find_or_create_price(client, product_vn, "vn_volume", {
+        price_an_volume = find_or_create_price(client, product_an, "an_volume", {
             "currency": "usd",
             "unit_amount": 8,
-            "nickname": "Volume $0.08/min",
-            "recurring": {"interval": "month", "usage_type": "metered", "meter": meter_vn},
+            "nickname": "Volume $0.08/1K tokens",
+            "recurring": {"interval": "month", "usage_type": "metered", "meter": meter_an},
         })
-        save_setting(db, "price_vn_volume", price_vn_volume)
+        save_setting(db, "price_an_volume", price_an_volume)
 
         # Test clock for Acme
         clock_id = get_setting(db, "clock_acme")
@@ -193,7 +193,7 @@ def main():
             now_ts = now_ts - (now_ts % 3600)
             clock = client.test_helpers.test_clocks.create(params={
                 "frozen_time": now_ts,
-                "name": f"{settings.team_prefix}VN_demo",
+                "name": f"{settings.team_prefix}AN_demo",
             })
             clock_id = clock.id
             print(f"  Created test clock: {clock_id}")
@@ -206,7 +206,7 @@ def main():
             "email": "billing@acme.example",
             "test_clock": clock_id,
             "address": {"line1": "100 Main St", "city": "San Francisco", "state": "CA", "postal_code": "94105", "country": "US"},
-            "metadata": {"pou_key": "cus_acme", "pou_hat": "B", "pou_tenant": "voicenow", "pou_buyer_ref": "acme"},
+            "metadata": {"pou_key": "cus_acme", "pou_hat": "B", "pou_tenant": "agentnow", "pou_buyer_ref": "acme"},
         })
         save_setting(db, "cus_acme", cus_acme)
         ensure_payment_method(client, cus_acme)
@@ -215,7 +215,7 @@ def main():
         cus_globex = find_or_create_customer(client, "Globex Ltd", "cus_globex", {
             "email": "billing@globex.example",
             "address": {"line1": "200 Oak Ave", "city": "New York", "state": "NY", "postal_code": "10001", "country": "US"},
-            "metadata": {"pou_key": "cus_globex", "pou_hat": "B", "pou_tenant": "voicenow", "pou_buyer_ref": "globex"},
+            "metadata": {"pou_key": "cus_globex", "pou_hat": "B", "pou_tenant": "agentnow", "pou_buyer_ref": "globex"},
         })
         save_setting(db, "cus_globex", cus_globex)
         ensure_payment_method(client, cus_globex)
@@ -224,19 +224,19 @@ def main():
         cus_initech = find_or_create_customer(client, "Initech Inc", "cus_initech", {
             "email": "billing@initech.example",
             "address": {"line1": "300 Elm St", "city": "Austin", "state": "TX", "postal_code": "73301", "country": "US"},
-            "metadata": {"pou_key": "cus_initech", "pou_hat": "B", "pou_tenant": "voicenow", "pou_buyer_ref": "initech"},
+            "metadata": {"pou_key": "cus_initech", "pou_hat": "B", "pou_tenant": "agentnow", "pou_buyer_ref": "initech"},
         })
         save_setting(db, "cus_initech", cus_initech)
         ensure_payment_method(client, cus_initech)
 
         # Subscriptions
-        sub_acme = find_or_create_subscription(client, cus_acme, [price_vn_standard])
+        sub_acme = find_or_create_subscription(client, cus_acme, [price_an_standard])
         save_setting(db, "sub_acme", sub_acme)
 
-        sub_globex = find_or_create_subscription(client, cus_globex, [price_vn_standard])
+        sub_globex = find_or_create_subscription(client, cus_globex, [price_an_standard])
         save_setting(db, "sub_globex", sub_globex)
 
-        sub_initech = find_or_create_subscription(client, cus_initech, [price_vn_volume])
+        sub_initech = find_or_create_subscription(client, cus_initech, [price_an_volume])
         save_setting(db, "sub_initech", sub_initech)
 
         # Billing alert for Acme
@@ -248,7 +248,7 @@ def main():
                     "alert_type": "usage_threshold",
                     "usage_threshold": {
                         "gte": 11000,
-                        "meter": meter_vn,
+                        "meter": meter_an,
                         "recurrence": "one_time",
                         "filters": [{"type": "customer", "customer": cus_acme}],
                     },
@@ -305,12 +305,12 @@ def main():
         })
         save_setting(db, "price_pou_packs", price_pou_packs)
 
-        # Customer VoiceNow (Hat A — no subscription yet, signs up via Checkout)
-        cus_voicenow = find_or_create_customer(client, "VoiceNow Inc", "cus_voicenow", {
-            "email": "billing@voicenow.example",
-            "metadata": {"pou_key": "cus_voicenow", "pou_hat": "A", "pou_tenant": "voicenow"},
+        # Customer AgentNow (Hat A — no subscription yet, signs up via Checkout)
+        cus_agentnow = find_or_create_customer(client, "AgentNow Inc", "cus_agentnow", {
+            "email": "billing@agentnow.example",
+            "metadata": {"pou_key": "cus_agentnow", "pou_hat": "A", "pou_tenant": "agentnow"},
         })
-        save_setting(db, "cus_voicenow", cus_voicenow)
+        save_setting(db, "cus_agentnow", cus_agentnow)
 
         # Customer LinguaAPI with subscription schedule
         cus_linguaapi = find_or_create_customer(client, "LinguaAPI GmbH", "cus_linguaapi", {
@@ -398,7 +398,7 @@ def main():
             "billing.alert.triggered,test_helpers.test_clock.ready " \
             "--forward-to http://localhost:8000/api/webhooks/stripe"
         )
-        print(f"\nCheckout URL will be generated at: POST /api/billing/voicenow/checkout")
+        print(f"\nCheckout URL will be generated at: POST /api/billing/agentnow/checkout")
 
     except Exception as e:
         db.rollback()

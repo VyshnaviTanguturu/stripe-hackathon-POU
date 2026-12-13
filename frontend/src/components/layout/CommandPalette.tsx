@@ -9,18 +9,18 @@ import {
   Activity,
   Settings,
   Play,
-  Mic,
+  Bot,
 } from "lucide-react";
 
 const actions = [
-  { label: "VoiceNow Customers", icon: Users, path: "/m/voicenow" },
+  { label: "AgentNow Customers", icon: Users, path: "/m/agentnow" },
   { label: "LinguaAPI Customers", icon: Users, path: "/m/linguaapi" },
   { label: "ScribeAI Customers", icon: Users, path: "/m/scribeai" },
-  { label: "Billing", icon: CreditCard, path: "/m/voicenow/billing" },
+  { label: "Billing", icon: CreditCard, path: "/m/agentnow/billing" },
   { label: "Activity Log", icon: Activity, path: "/activity" },
   { label: "Stripe Setup", icon: Settings, path: "/setup" },
   { label: "Demo Panel", icon: Play, path: "/demo" },
-  { label: "VoiceNow App", icon: Mic, path: "/voicenow" },
+  { label: "AgentNow App", icon: Bot, path: "/agentnow" },
 ];
 
 export function CommandPalette() {

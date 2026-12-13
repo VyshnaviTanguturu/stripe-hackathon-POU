@@ -59,9 +59,9 @@ def list_buyers(tenant_id: str, db: Session = Depends(get_db)):
 
     result = []
     for b in buyers:
-        # Sealed minutes
+        # Sealed tokens
         from sqlalchemy import func
-        sealed = db.query(func.coalesce(func.sum(Seal.minutes), 0)).filter(
+        sealed = db.query(func.coalesce(func.sum(Seal.tokens), 0)).filter(
             Seal.tenant_id == tenant_id, Seal.buyer_id == b.id
         ).scalar()
 
@@ -86,12 +86,12 @@ def list_buyers(tenant_id: str, db: Session = Depends(get_db)):
         ).count()
 
         # Try to get Stripe data (cached for 10s)
-        stripe_minutes = None
+        stripe_tokens = None
         preview_total_cents = None
         try:
             if b.stripe_subscription_id and not b.is_sample:
                 client = stripe_for("B")
-                meter_id = _get_setting(db, "meter_vn")
+                meter_id = _get_setting(db, "meter_an")
                 if meter_id and b.stripe_customer_id:
                     # Get period from subscription
                     sub = client.subscriptions.retrieve(b.stripe_subscription_id, params={"expand": ["items"]})
@@ -111,7 +111,7 @@ def list_buyers(tenant_id: str, db: Session = Depends(get_db)):
                                 "end_time": period_end,
                             },
                         )
-                        stripe_minutes = sum(float(s.aggregated_value) for s in summaries.data) if summaries.data else 0
+                        stripe_tokens = sum(float(s.aggregated_value) for s in summaries.data) if summaries.data else 0
 
                     # Invoice preview
                     preview = client.invoices.create_preview(params={
@@ -134,8 +134,8 @@ def list_buyers(tenant_id: str, db: Session = Depends(get_db)):
             "unit_amount_cents": float(b.unit_amount_cents),
             "test_clock_id": b.test_clock_id,
             "is_sample": b.is_sample,
-            "sealed_minutes": float(sealed),
-            "stripe_minutes": stripe_minutes,
+            "sealed_tokens": float(sealed),
+            "stripe_tokens": stripe_tokens,
             "preview_total_cents": preview_total_cents,
             "status": latest_run.status if latest_run else "not_run",
             "risk_score": latest_run.risk_score if latest_run else 0,
@@ -149,7 +149,7 @@ def list_buyers(tenant_id: str, db: Session = Depends(get_db)):
         result.append(row)
 
     # KPIs
-    total_sealed = sum(r["sealed_minutes"] for r in result)
+    total_sealed = sum(r["sealed_tokens"] for r in result)
     total_at_risk = sum(
         f.delta_cents for f in db.query(Finding).filter(
             Finding.tenant_id == tenant_id, Finding.status == "open"
@@ -160,7 +160,7 @@ def list_buyers(tenant_id: str, db: Session = Depends(get_db)):
         "buyers": result,
         "kpis": {
             "buyer_count": len(result),
-            "sealed_minutes": total_sealed,
+            "sealed_tokens": total_sealed,
             "at_risk_cents": total_at_risk,
             "open_findings": sum(r["open_findings"] for r in result),
             "open_disputes": sum(r["open_disputes"] for r in result),
@@ -195,13 +195,13 @@ def get_usage(buyer_id: str, limit: int = 100, offset: int = 0, db: Session = De
 
     from sqlalchemy import func
 
-    # Seal count and minutes
+    # Seal count and tokens
     seal_count = db.query(func.count(Seal.seal_id)).filter(Seal.buyer_id == buyer_id).scalar()
-    total_minutes = db.query(func.coalesce(func.sum(Seal.minutes), 0)).filter(Seal.buyer_id == buyer_id).scalar()
+    total_tokens = db.query(func.coalesce(func.sum(Seal.tokens), 0)).filter(Seal.buyer_id == buyer_id).scalar()
 
     # By project
     by_project = (
-        db.query(Seal.project, func.sum(Seal.minutes).label("minutes"))
+        db.query(Seal.project, func.sum(Seal.tokens).label("tokens"))
         .filter(Seal.buyer_id == buyer_id)
         .group_by(Seal.project)
         .all()
@@ -227,14 +227,14 @@ def get_usage(buyer_id: str, limit: int = 100, offset: int = 0, db: Session = De
 
     return {
         "seal_count": seal_count,
-        "total_minutes": float(total_minutes),
-        "by_project": [{"project": p, "minutes": float(m)} for p, m in by_project],
+        "total_tokens": float(total_tokens),
+        "by_project": [{"project": p, "tokens": float(m)} for p, m in by_project],
         "seals": [
             {
                 "seal_id": s.seal_id,
                 "seq": s.seq,
                 "job_id": s.job_id,
-                "minutes": float(s.minutes),
+                "tokens": float(s.tokens),
                 "completed_at": s.completed_at.isoformat(),
                 "project": s.project,
                 "api_key_id": s.api_key_id,
@@ -279,12 +279,12 @@ def verify_chain(buyer_id: str, db: Session = Depends(get_db)):
     if not seals:
         return {"ok": True, "checked": 0, "message": "No seals to verify"}
 
-    # Also get VoiceNow local copies for comparison
-    from app.models import VoiceNowLocalSeal
+    # Also get AgentNow local copies for comparison
+    from app.models import AgentNowLocalSeal
     local_seals = {
         ls.seal_id: ls
-        for ls in db.query(VoiceNowLocalSeal)
-        .filter(VoiceNowLocalSeal.buyer_ref == buyer.external_ref)
+        for ls in db.query(AgentNowLocalSeal)
+        .filter(AgentNowLocalSeal.buyer_ref == buyer.external_ref)
         .all()
     }
 
@@ -386,9 +386,9 @@ def get_reconcile_latest(buyer_id: str, db: Session = Depends(get_db)):
         "latest_run": {
             "id": latest_run.id,
             "status": latest_run.status,
-            "ledger_minutes": float(latest_run.ledger_minutes),
-            "forwarded_minutes": float(latest_run.forwarded_minutes),
-            "stripe_minutes": float(latest_run.stripe_minutes) if latest_run.stripe_minutes is not None else None,
+            "ledger_tokens": float(latest_run.ledger_tokens),
+            "forwarded_tokens": float(latest_run.forwarded_tokens),
+            "stripe_tokens": float(latest_run.stripe_tokens) if latest_run.stripe_tokens is not None else None,
             "preview_usage_cents": latest_run.preview_usage_cents,
             "preview_total_cents": latest_run.preview_total_cents,
             "expected_cents": latest_run.expected_cents,
@@ -401,7 +401,7 @@ def get_reconcile_latest(buyer_id: str, db: Session = Depends(get_db)):
             {
                 "id": f.id,
                 "type": f.type,
-                "delta_minutes": float(f.delta_minutes),
+                "delta_tokens": float(f.delta_tokens),
                 "delta_cents": f.delta_cents,
                 "identifiers": f.identifiers,
                 "proposed_action": f.proposed_action,
@@ -428,7 +428,7 @@ def get_receipts(buyer_id: str, db: Session = Depends(get_db)):
             "stripe_invoice_id": r.stripe_invoice_id,
             "period_start": r.period_start.isoformat(),
             "period_end": r.period_end.isoformat(),
-            "minutes": float(r.minutes),
+            "tokens": float(r.tokens),
             "amount_cents": r.amount_cents,
             "period_root": r.period_root,
             "stamped": r.stamped,
@@ -482,7 +482,7 @@ def approve_finding(finding_id: str, req: ApproveRequest, db: Session = Depends(
         "finding_id": finding_id,
         "action": req.action,
         "identifiers": finding.identifiers,
-        "delta_minutes": float(finding.delta_minutes),
+        "delta_tokens": float(finding.delta_tokens),
         "delta_cents": finding.delta_cents,
     }
     payload_hash = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
@@ -703,7 +703,7 @@ def get_dispute_detail(dispute_id: str, db: Session = Depends(get_db)):
             )
         seals_in_period = seal_query.all()
 
-    sealed_minutes = float(receipt.minutes) if receipt else sum(float(s.minutes) for s in seals_in_period)
+    sealed_tokens = float(receipt.tokens) if receipt else sum(float(s.tokens) for s in seals_in_period)
     win_strength = _compute_win_strength(items, len(seals_in_period), receipt is not None)
 
     return {
@@ -726,7 +726,7 @@ def get_dispute_detail(dispute_id: str, db: Session = Depends(get_db)):
         "created_at": dispute.created_at.isoformat(),
         "win_strength": win_strength,
         "summary": {
-            "sealed_minutes": sealed_minutes,
+            "sealed_tokens": sealed_tokens,
             "seal_count": len(seals_in_period),
             "chain_status": "Verified, untampered",
             "evidence_count": sum(1 for it in items if it.included),
@@ -769,7 +769,7 @@ def add_evidence_sentence(dispute_id: str, req: AddSentenceRequest, db: Session 
     forwards_map = {}
     if dispute.buyer_id:
         for s in db.query(Seal).filter(Seal.buyer_id == dispute.buyer_id).all():
-            seals_map[s.seal_id] = {"seal_id": s.seal_id, "minutes": float(s.minutes)}
+            seals_map[s.seal_id] = {"seal_id": s.seal_id, "tokens": float(s.tokens)}
         for f in db.query(MeterForward).filter(MeterForward.buyer_id == dispute.buyer_id).all():
             forwards_map[f.identifier] = {"identifier": f.identifier, "value": float(f.value)}
 
@@ -826,7 +826,7 @@ def get_public_receipt(receipt_id: str, db: Session = Depends(get_db)):
         "buyer_name": buyer.name if buyer else "Unknown",
         "period_start": receipt.period_start.isoformat(),
         "period_end": receipt.period_end.isoformat(),
-        "minutes": float(receipt.minutes),
+        "tokens": float(receipt.tokens),
         "amount_cents": receipt.amount_cents,
         "seal_count": receipt.seal_count,
         "period_root": receipt.period_root,
@@ -891,12 +891,12 @@ def ask_about_receipt(receipt_id: str, req: AskBillRequest, db: Session = Depend
         Seal.completed_at < receipt.period_end,
     ).all()
     for s in seals:
-        seals_map[s.seal_id] = {"seal_id": s.seal_id, "minutes": float(s.minutes), "project": s.project}
+        seals_map[s.seal_id] = {"seal_id": s.seal_id, "tokens": float(s.tokens), "project": s.project}
 
     receipt_data = {
         "period_start": receipt.period_start.isoformat(),
         "period_end": receipt.period_end.isoformat(),
-        "minutes": float(receipt.minutes),
+        "tokens": float(receipt.tokens),
         "amount_cents": receipt.amount_cents,
         "breakdown": receipt.breakdown,
         "seal_count": receipt.seal_count,
@@ -1035,7 +1035,7 @@ def _build_and_store_evidence(db: Session, dispute, receipt, buyer) -> dict:
             )
         for s in seal_query.all():
             seals_map[s.seal_id] = {
-                "seal_id": s.seal_id, "minutes": float(s.minutes),
+                "seal_id": s.seal_id, "tokens": float(s.tokens),
                 "project": s.project, "completed_at": s.completed_at.isoformat(),
                 "seal_hash": s.seal_hash, "prev_hash": s.prev_hash,
                 "api_key_id": s.api_key_id, "ip": str(s.ip) if s.ip else None,
@@ -1066,7 +1066,7 @@ def _build_and_store_evidence(db: Session, dispute, receipt, buyer) -> dict:
         receipt_data = {
             "period_start": receipt.period_start.isoformat() if receipt.period_start else None,
             "period_end": receipt.period_end.isoformat() if receipt.period_end else None,
-            "minutes": float(receipt.minutes),
+            "tokens": float(receipt.tokens),
             "amount_cents": receipt.amount_cents,
             "breakdown": receipt.breakdown,
             "stripe_invoice_id": receipt.stripe_invoice_id,
@@ -1084,7 +1084,7 @@ def _build_and_store_evidence(db: Session, dispute, receipt, buyer) -> dict:
 
     evidence_summary = {
         "seal_count": len(seals_map),
-        "total_minutes": float(receipt.minutes) if receipt else sum(s["minutes"] for s in seals_map.values()),
+        "total_tokens": float(receipt.tokens) if receipt else sum(s["tokens"] for s in seals_map.values()),
         "forward_count": len(forwards_map),
         "receipt_available": receipt is not None,
         "sample_seals": list(seals_map.keys())[:5],
@@ -1300,7 +1300,7 @@ def get_seal(seal_id: str, db: Session = Depends(get_db)):
         "seq": seal.seq,
         "job_id": seal.job_id,
         "batch_id": seal.batch_id,
-        "minutes": float(seal.minutes),
+        "tokens": float(seal.tokens),
         "completed_at": seal.completed_at.isoformat(),
         "api_key_id": seal.api_key_id,
         "ip": str(seal.ip),
@@ -1334,7 +1334,7 @@ def get_receipt_detail(receipt_id: str, db: Session = Depends(get_db)):
         "charge_id": receipt.charge_id,
         "period_start": receipt.period_start.isoformat(),
         "period_end": receipt.period_end.isoformat(),
-        "minutes": float(receipt.minutes),
+        "tokens": float(receipt.tokens),
         "amount_cents": receipt.amount_cents,
         "seal_count": receipt.seal_count,
         "period_root": receipt.period_root,
@@ -1366,7 +1366,7 @@ def regenerate_receipt_summary(receipt_id: str, db: Session = Depends(get_db)):
     receipt_data = {
         "period_start": receipt.period_start.isoformat(),
         "period_end": receipt.period_end.isoformat(),
-        "minutes": float(receipt.minutes),
+        "tokens": float(receipt.tokens),
         "amount_cents": receipt.amount_cents,
         "breakdown": receipt.breakdown,
         "seal_count": receipt.seal_count,
