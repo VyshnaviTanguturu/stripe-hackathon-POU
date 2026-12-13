@@ -1361,7 +1361,7 @@ def regenerate_receipt_summary(receipt_id: str, db: Session = Depends(get_db)):
         Seal.completed_at >= receipt.period_start,
         Seal.completed_at < receipt.period_end,
     ).all()
-    seals_map = {s.seal_id: {"seal_id": s.seal_id, "minutes": float(s.minutes), "project": s.project} for s in seals}
+    seals_map = {s.seal_id: {"seal_id": s.seal_id, "tokens": float(s.tokens), "project": s.project} for s in seals}
 
     receipt_data = {
         "period_start": receipt.period_start.isoformat(),

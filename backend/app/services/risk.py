@@ -47,7 +47,7 @@ def compute_risk(
         .order_by(Receipt.period_end.desc())
         .first()
     )
-    if prev_receipt and prev_receipt.minutes > 0 and L >= 2 * prev_receipt.minutes:
+    if prev_receipt and prev_receipt.tokens > 0 and L >= 2 * prev_receipt.tokens:
         features["usage_jump"] = {"value": float(L), "points": 20}
         score += 20
     else:

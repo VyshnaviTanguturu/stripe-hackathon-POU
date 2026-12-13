@@ -187,6 +187,14 @@ def main():
 
         # Test clock for Acme
         clock_id = get_setting(db, "clock_acme")
+        if clock_id:
+            # Validate it still exists in Stripe
+            try:
+                client.test_helpers.test_clocks.retrieve(clock_id)
+                print(f"  Found test clock: {clock_id}")
+            except Exception:
+                print(f"  Stale test clock {clock_id} — creating new one")
+                clock_id = None
         if not clock_id:
             now_ts = int(datetime.now(timezone.utc).timestamp())
             # Round down to the hour
@@ -197,8 +205,6 @@ def main():
             })
             clock_id = clock.id
             print(f"  Created test clock: {clock_id}")
-        else:
-            print(f"  Found test clock: {clock_id}")
         save_setting(db, "clock_acme", clock_id)
 
         # Customer Acme (on test clock)

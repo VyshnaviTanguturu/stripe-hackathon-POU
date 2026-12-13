@@ -26,7 +26,11 @@ def main():
         # Increment nuke_epoch
         epoch_row = db.query(Setting).filter(Setting.key == "nuke_epoch").first()
         if epoch_row:
-            epoch_row.value = str(int(epoch_row.value or "0") + 1)
+            try:
+                new_val = int(epoch_row.value or "0") + 1
+            except (ValueError, TypeError):
+                new_val = 1
+            epoch_row.value = str(new_val)
             print(f"  nuke_epoch → {epoch_row.value}")
         else:
             db.add(Setting(key="nuke_epoch", value="1"))
