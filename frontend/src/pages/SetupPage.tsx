@@ -20,8 +20,8 @@ export default function SetupPage() {
     queryFn: () => apiFetch("/api/demo/setup/status"),
   });
 
-  const hatA = ["product_pou", "meter_pou_seals", "meter_pou_packs", "price_pou_monthly", "price_pou_seals", "price_pou_packs", "cus_voicenow"];
-  const hatB = ["product_vn", "meter_vn", "price_vn_standard", "price_vn_volume", "clock_acme", "cus_acme", "cus_globex", "cus_initech", "sub_acme", "sub_globex", "sub_initech"];
+  const hatA = ["product_pou", "meter_pou_seals", "meter_pou_packs", "price_pou_monthly", "price_pou_seals", "price_pou_packs", "cus_agentnow"];
+  const hatB = ["product_an", "meter_an", "price_an_standard", "price_an_volume", "clock_acme", "cus_acme", "cus_globex", "cus_initech", "sub_acme", "sub_globex", "sub_initech"];
 
   const renderGroup = (title: string, keys: string[]) => (
     <Card>
@@ -85,7 +85,7 @@ export default function SetupPage() {
           </Badge>
 
           {renderGroup("Hat A — ProofOfUse (platform)", hatA)}
-          {renderGroup("Hat B — VoiceNow (merchant)", hatB)}
+          {renderGroup("Hat B — AgentNow (merchant)", hatB)}
         </>
       )}
 

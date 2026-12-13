@@ -7,7 +7,8 @@ from typing import Optional
 
 CANON_FIELDS = [
     "tenant_id", "stripe_customer_id", "buyer_ref", "seq", "job_id", "batch_id",
-    "minutes", "completed_at", "api_key_id", "ip", "project", "output_hash",
+    "tokens", "model", "input_tokens", "output_tokens", "tool_calls",
+    "completed_at", "api_key_id", "ip", "project", "output_hash",
 ]
 
 GENESIS = "0" * 64
@@ -19,15 +20,18 @@ def to_utc_iso(dt) -> str:
 
 def canonical(record: dict) -> str:
     d = {k: record[k] for k in CANON_FIELDS}
-    d["minutes"] = f"{Decimal(str(d['minutes'])):.3f}"
+    d["tokens"] = f"{Decimal(str(d['tokens'])):.3f}"
     d["completed_at"] = to_utc_iso(d["completed_at"])
+    d["input_tokens"] = int(d["input_tokens"])
+    d["output_tokens"] = int(d["output_tokens"])
+    d["tool_calls"] = int(d["tool_calls"])
     return json.dumps(d, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 def seal_hash(prev_hash: str, canonical_str: str) -> str:
     return hashlib.sha256((prev_hash + canonical_str).encode("utf-8")).hexdigest()
 
-def output_hash(job_id: str, minutes) -> str:
-    text = f"transcript:{job_id}:{minutes}"
+def output_hash(job_id: str, tokens) -> str:
+    text = f"agent_run:{job_id}:{tokens}"
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 def verify_chain(seals: list) -> dict:

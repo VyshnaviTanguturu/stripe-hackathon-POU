@@ -2,7 +2,7 @@
 import sys
 from app.db import SessionLocal
 from app.models import (
-    VoiceNowJob, VoiceNowLocalSeal, Seal, MeterForward, ReconRun, Finding,
+    AgentNowRun, AgentNowLocalSeal, Seal, MeterForward, ReconRun, Finding,
     Approval, Receipt, ReceiptView, ReceiptQuestion, Dispute, EvidenceItem,
     ActivityLog, AiCache, WebhookEvent, PlatformUsage, Document, Setting,
 )
@@ -15,7 +15,7 @@ def main():
         tables = [
             ReceiptQuestion, ReceiptView, EvidenceItem, Approval, Finding,
             ReconRun, Dispute, Receipt, PlatformUsage, MeterForward,
-            VoiceNowLocalSeal, Seal, VoiceNowJob, AiCache, WebhookEvent,
+            AgentNowLocalSeal, Seal, AgentNowRun, AiCache, WebhookEvent,
             ActivityLog, Document,
         ]
         for model in tables:

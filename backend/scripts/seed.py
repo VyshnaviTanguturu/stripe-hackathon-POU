@@ -22,9 +22,9 @@ def main():
         # S8.3: Insert tenants
         tenants = [
             {
-                "id": "voicenow",
-                "name": "VoiceNow",
-                "tagline": "Speech-to-text API",
+                "id": "agentnow",
+                "name": "AgentNow",
+                "tagline": "AI Agent Platform",
                 "data_source": "live",
                 "mode": "observe",
             },
@@ -52,8 +52,8 @@ def main():
                 print(f"  Tenant {td['id']} already exists")
                 continue
             # Attach Stripe IDs
-            if td["id"] == "voicenow":
-                td["stripe_customer_id"] = get_setting(db, "cus_voicenow")
+            if td["id"] == "agentnow":
+                td["stripe_customer_id"] = get_setting(db, "cus_agentnow")
             elif td["id"] == "linguaapi":
                 td["stripe_customer_id"] = get_setting(db, "cus_linguaapi")
                 td["stripe_schedule_id"] = get_setting(db, "schedule_linguaapi")
@@ -69,40 +69,40 @@ def main():
         # S8.3: Insert buyers
         buyer_defs = [
             {
-                "tenant_id": "voicenow",
+                "tenant_id": "agentnow",
                 "external_ref": "acme",
                 "name": "Acme Corp",
                 "country": "US",
                 "email": "billing@acme.example",
                 "stripe_customer_id": get_setting(db, "cus_acme"),
                 "stripe_subscription_id": get_setting(db, "sub_acme"),
-                "stripe_price_id": get_setting(db, "price_vn_standard"),
-                "price_label": "$0.10 / min",
+                "stripe_price_id": get_setting(db, "price_an_standard"),
+                "price_label": "$0.10 / 1K tokens",
                 "unit_amount_cents": 10,
                 "test_clock_id": get_setting(db, "clock_acme"),
             },
             {
-                "tenant_id": "voicenow",
+                "tenant_id": "agentnow",
                 "external_ref": "globex",
                 "name": "Globex Ltd",
                 "country": "GB",
                 "email": "billing@globex.example",
                 "stripe_customer_id": get_setting(db, "cus_globex"),
                 "stripe_subscription_id": get_setting(db, "sub_globex"),
-                "stripe_price_id": get_setting(db, "price_vn_standard"),
-                "price_label": "$0.10 / min",
+                "stripe_price_id": get_setting(db, "price_an_standard"),
+                "price_label": "$0.10 / 1K tokens",
                 "unit_amount_cents": 10,
             },
             {
-                "tenant_id": "voicenow",
+                "tenant_id": "agentnow",
                 "external_ref": "initech",
                 "name": "Initech Inc",
                 "country": "US",
                 "email": "billing@initech.example",
                 "stripe_customer_id": get_setting(db, "cus_initech"),
                 "stripe_subscription_id": get_setting(db, "sub_initech"),
-                "stripe_price_id": get_setting(db, "price_vn_volume"),
-                "price_label": "$0.08 / min",
+                "stripe_price_id": get_setting(db, "price_an_volume"),
+                "price_label": "$0.08 / 1K tokens",
                 "unit_amount_cents": 8,
             },
         ]
@@ -122,10 +122,10 @@ def main():
         sample_buyers = [
             {"tenant_id": "linguaapi", "external_ref": "sample_1", "name": "TransCo", "country": "DE",
              "price_label": "$0.05/word", "unit_amount_cents": 5, "is_sample": True,
-             "sample_row": {"sealed_minutes": 450000, "stripe_minutes": 450000, "status": "matched", "risk_score": 10}},
+             "sample_row": {"sealed_tokens": 450000, "stripe_tokens": 450000, "status": "matched", "risk_score": 10}},
             {"tenant_id": "scribeai", "external_ref": "sample_1", "name": "MeetCorp", "country": "US",
              "price_label": "$0.12/min", "unit_amount_cents": 12, "is_sample": True,
-             "sample_row": {"sealed_minutes": 320000, "stripe_minutes": 320000, "status": "matched", "risk_score": 5}},
+             "sample_row": {"sealed_tokens": 320000, "stripe_tokens": 320000, "status": "matched", "risk_score": 5}},
         ]
         for sb in sample_buyers:
             existing = db.query(Buyer).filter(
@@ -139,15 +139,15 @@ def main():
         # Documents (policy docs for disputes)
         from app.models import Document
         docs = [
-            {"id": "doc_vn_terms", "tenant_id": "voicenow", "kind": "terms",
-             "title": "VoiceNow Terms of Service",
-             "body": "VoiceNow provides speech-to-text transcription services billed per audio minute. Usage is measured at job completion and reported to Stripe Billing. All charges are based on actual usage recorded by our systems."},
-            {"id": "doc_vn_refund", "tenant_id": "voicenow", "kind": "refund_policy",
-             "title": "VoiceNow Refund Policy",
+            {"id": "doc_an_terms", "tenant_id": "agentnow", "kind": "terms",
+             "title": "AgentNow Terms of Service",
+             "body": "AgentNow provides AI agent services billed per 1,000-token unit. Usage is measured at task completion and reported to Stripe Billing. All charges are based on actual token usage recorded by our systems."},
+            {"id": "doc_an_refund", "tenant_id": "agentnow", "kind": "refund_policy",
+             "title": "AgentNow Refund Policy",
              "body": "Billing errors identified before invoice finalization are corrected automatically. After finalization, credit notes are issued within 5 business days. Disputed charges are reviewed against sealed usage records."},
-            {"id": "doc_vn_product", "tenant_id": "voicenow", "kind": "product_description",
-             "title": "VoiceNow Product Description",
-             "body": "VoiceNow is a speech-to-text API that converts audio recordings into text transcripts. Customers submit audio files via API; each completed transcription job is billed by the audio minute at the customer's contracted rate."},
+            {"id": "doc_an_product", "tenant_id": "agentnow", "kind": "product_description",
+             "title": "AgentNow Product Description",
+             "body": "AgentNow is an AI agent platform that runs tasks using Claude. Customers submit tasks via API; each completed agent run is billed by the 1K-token unit at the customer's contracted rate."},
         ]
         for d in docs:
             existing = db.query(Document).filter(Document.id == d["id"]).first()
@@ -157,7 +157,7 @@ def main():
 
         db.commit()
         print("\n=== Seed complete (tenants, buyers, docs) ===")
-        print("Note: Run 'make seed-usage' to seed Acme's 1,997 jobs after setup_stripe completes.")
+        print("Note: Run 'make seed-usage' to seed Acme's 400 agent runs after setup_stripe completes.")
 
     except Exception as e:
         db.rollback()

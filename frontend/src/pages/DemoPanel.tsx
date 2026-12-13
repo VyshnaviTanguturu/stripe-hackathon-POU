@@ -121,16 +121,16 @@ export default function DemoPanel() {
     mutationFn: () => apiFetch("/api/demo/seed-month1", { method: "POST" }),
     onSuccess: () => {
       invalidateAll();
-      toast.success("Month 1 seeded — 10 jobs + reconcile");
+      toast.success("Month 1 seeded — 400 agent runs + reconcile");
     },
     onError: (error: Error) => toast.error(`Seed failed: ${error.message}`),
   });
 
-  const liveJobs = useMutation({
-    mutationFn: () => apiFetch("/api/demo/live-jobs", { method: "POST" }),
+  const liveRuns = useMutation({
+    mutationFn: () => apiFetch("/api/demo/live-runs", { method: "POST" }),
     onSuccess: (data: any) => {
       invalidateAll();
-      toast.success(`Created ${data?.count ?? 3} live jobs`);
+      toast.success(`Created ${data?.count ?? 3} live runs`);
     },
     onError: (error: Error) => toast.error(`Failed: ${error.message}`),
   });
@@ -273,11 +273,11 @@ export default function DemoPanel() {
 
               <Button
                 variant="secondary"
-                onClick={() => liveJobs.mutate()}
-                disabled={liveJobs.isPending}
+                onClick={() => liveRuns.mutate()}
+                disabled={liveRuns.isPending}
               >
                 <Zap className="w-4 h-4" />
-                {liveJobs.isPending ? "Creating…" : "Create 3 live jobs"}
+                {liveRuns.isPending ? "Creating…" : "Create 3 live runs"}
               </Button>
 
               <Button
@@ -299,8 +299,8 @@ export default function DemoPanel() {
               </Button>
             </div>
             <p className="text-xs text-t-muted">
-              Seed Month 1 creates 10 jobs (5 min each) for Acme and runs reconcile.
-              Live jobs creates 3 quick jobs. Retry bug re-sends the latest batch.
+              Seed Month 1 creates 400 agent runs for Acme and runs reconcile.
+              Live runs creates 3 quick agent runs. Retry bug re-sends the latest batch.
             </p>
           </CardContent>
         </Card>

@@ -2,7 +2,7 @@ import { Routes, Route, Navigate } from "react-router-dom";
 import AppShell from "./components/AppShell";
 import CustomersHome from "./pages/CustomersHome";
 import CustomerDetail from "./pages/CustomerDetail";
-import VoiceNowApp from "./pages/VoiceNowApp";
+import AgentNowApp from "./pages/AgentNowApp";
 import PublicReceipt from "./pages/PublicReceipt";
 import ActivityPage from "./pages/ActivityPage";
 import DemoPanel from "./pages/DemoPanel";
@@ -20,7 +20,7 @@ export default function App() {
     <Routes>
       {/* Dashboard routes wrapped in AppShell */}
       <Route element={<AppShell />}>
-        <Route path="/" element={<Navigate to="/m/voicenow" replace />} />
+        <Route path="/" element={<Navigate to="/m/agentnow" replace />} />
         <Route path="/m/:tenantId" element={<CustomersHome />} />
 
         {/* Customer detail with nested tabs */}
@@ -45,8 +45,8 @@ export default function App() {
         <Route path="/scenarios" element={<ScenariosPage />} />
       </Route>
 
-      {/* VoiceNow app — own branding, no dashboard shell */}
-      <Route path="/voicenow" element={<VoiceNowApp />} />
+      {/* AgentNow app — own branding, no dashboard shell */}
+      <Route path="/agentnow" element={<AgentNowApp />} />
 
       {/* Public receipt page — no auth, own branding */}
       <Route path="/r/:receiptId" element={<PublicReceipt />} />

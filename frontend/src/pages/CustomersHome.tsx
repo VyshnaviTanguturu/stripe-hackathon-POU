@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useParams, useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
-import { money, minutes as fmtMinutes } from "../lib/format";
+import { money, tokens as fmtTokens } from "../lib/format";
 import { RefreshCw, Users, AlertTriangle, ChevronRight, Clock } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { KpiCard } from "@/components/shared/KpiCard";
@@ -41,8 +41,8 @@ interface BuyerRow {
   name: string;
   country: string;
   price_label: string;
-  sealed_minutes: number;
-  stripe_minutes: number | null;
+  sealed_tokens: number;
+  stripe_tokens: number | null;
   preview_total_cents: number | null;
   status: string;
   risk_score: number;
@@ -56,7 +56,7 @@ interface BuyersResponse {
   buyers: BuyerRow[];
   kpis: {
     buyer_count: number;
-    sealed_minutes: number;
+    sealed_tokens: number;
     at_risk_cents: number;
     open_findings: number;
     open_disputes: number;
@@ -64,7 +64,7 @@ interface BuyersResponse {
 }
 
 export default function CustomersHome() {
-  const { tenantId = "voicenow" } = useParams();
+  const { tenantId = "agentnow" } = useParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
 
@@ -135,8 +135,8 @@ export default function CustomersHome() {
           <KpiCard label="Buyers" value={kpis.buyer_count} />
           <KpiCard
             label="Sealed this period"
-            value={kpis.sealed_minutes}
-            format={(n) => fmtMinutes(Math.round(n))}
+            value={kpis.sealed_tokens}
+            format={(n) => fmtTokens(Math.round(n))}
           />
           <KpiCard
             label="At risk"
@@ -228,15 +228,15 @@ export default function CustomersHome() {
                 </TableCell>
                 <TableCell className="text-xs text-t-secondary">{b.price_label}</TableCell>
                 <TableCell className="text-right tabular-nums text-t-primary">
-                  {fmtMinutes(b.sealed_minutes)}
+                  {fmtTokens(b.sealed_tokens)}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {b.stripe_minutes !== null ? (
-                    <span className={b.stripe_minutes !== b.sealed_minutes ? "text-danger font-semibold" : "text-t-primary"}>
-                      {fmtMinutes(b.stripe_minutes)}
-                      {b.stripe_minutes !== b.sealed_minutes && (
+                  {b.stripe_tokens !== null ? (
+                    <span className={b.stripe_tokens !== b.sealed_tokens ? "text-danger font-semibold" : "text-t-primary"}>
+                      {fmtTokens(b.stripe_tokens)}
+                      {b.stripe_tokens !== b.sealed_tokens && (
                         <span className="text-xs ml-1 text-danger">
-                          (+{fmtMinutes(b.stripe_minutes - b.sealed_minutes)})
+                          (+{fmtTokens(b.stripe_tokens - b.sealed_tokens)})
                         </span>
                       )}
                     </span>

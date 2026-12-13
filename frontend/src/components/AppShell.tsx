@@ -11,7 +11,7 @@ import {
   Search,
   Shield,
   Eye,
-  Mic,
+  Bot,
   Diamond,
   Sun,
   Moon,
@@ -43,7 +43,7 @@ interface DemoStatus {
 
 export default function AppShell() {
   const { tenantId } = useParams();
-  const tenant = tenantId ?? "voicenow";
+  const tenant = tenantId ?? "agentnow";
   const qc = useQueryClient();
 
   const { data: demoStatus } = useQuery<DemoStatus>({
@@ -112,12 +112,12 @@ export default function AppShell() {
             <Separator className="my-3" />
 
             <NavLink
-              to="/voicenow"
+              to="/agentnow"
               target="_blank"
               className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-t-secondary hover:bg-dark-raised hover:text-t-primary transition-colors"
             >
-              <Mic className="w-4 h-4" />
-              VoiceNow App
+              <Bot className="w-4 h-4" />
+              AgentNow App
             </NavLink>
           </nav>
 

@@ -37,22 +37,22 @@ export function sleep(ms: number): Promise<void> {
 export async function createBatch(
   ctx: ScenarioContext,
   count: number,
-  minutes: number,
+  tokens: number,
   batchId: string,
 ) {
   return apiFetch<{
     batch_id: string;
     count: number;
-    total_minutes: string;
+    total_tokens: string;
     seal_count: number;
     forward: string;
     forward_status: string;
-  }>("/api/voicenow/batches", {
+  }>("/api/agentnow/batches", {
     method: "POST",
     body: JSON.stringify({
       buyer_ref: ctx.buyerRef,
       count,
-      minutes,
+      tokens,
       project: "support-assist",
       batch_id: batchId,
       api_key_id: "key_a91",
@@ -61,21 +61,20 @@ export async function createBatch(
   });
 }
 
-export async function createJob(ctx: ScenarioContext) {
+export async function createRun(ctx: ScenarioContext) {
   return apiFetch<{
-    job_id: string;
+    run_id: string;
     seal_id: string;
     seal_hash: string;
     forward: string;
     forward_status: string;
     status: string;
-  }>("/api/voicenow/jobs", {
+  }>("/api/agentnow/runs", {
     method: "POST",
     body: JSON.stringify({
       buyer_ref: ctx.buyerRef,
-      minutes: 5,
+      task: "Scenario test task",
       project: "support-assist",
-      filename: "scenario_test.mp3",
     }),
   });
 }
@@ -86,7 +85,7 @@ export async function fireRetryBug(batchId: string) {
     status: string;
     mode: string;
     reason?: string;
-  }>("/api/voicenow/admin/retry-bug", {
+  }>("/api/agentnow/admin/retry-bug", {
     method: "POST",
     body: JSON.stringify({ batch_id: batchId }),
   });
@@ -96,9 +95,9 @@ export async function runReconcile(buyerId: string) {
   return apiFetch<{
     id: string;
     status: string;
-    ledger_minutes: number;
-    forwarded_minutes: number;
-    stripe_minutes: number | null;
+    ledger_tokens: number;
+    forwarded_tokens: number;
+    stripe_tokens: number | null;
     preview_total_cents: number | null;
     expected_cents: number;
     risk_score: number;
@@ -111,14 +110,14 @@ export async function fetchReconLatest(buyerId: string) {
     latest_run: {
       id: string;
       status: string;
-      ledger_minutes: number;
-      stripe_minutes: number | null;
+      ledger_tokens: number;
+      stripe_tokens: number | null;
       risk_score: number;
     } | null;
     findings: {
       id: string;
       type: string;
-      delta_minutes: number;
+      delta_tokens: number;
       delta_cents: number;
       identifiers: string[];
       proposed_action: string;
@@ -144,21 +143,21 @@ export async function approveFinding(
   );
 }
 
-export async function tamperSeal(sealId: string, minutes: number) {
+export async function tamperSeal(sealId: string, tokens: number) {
   return apiFetch<{
     status: string;
     seal_id: string;
-    original_minutes: string;
-    tampered_minutes: string;
-  }>("/api/voicenow/admin/tamper", {
+    original_tokens: string;
+    tampered_tokens: string;
+  }>("/api/agentnow/admin/tamper", {
     method: "POST",
-    body: JSON.stringify({ seal_id: sealId, minutes }),
+    body: JSON.stringify({ seal_id: sealId, tokens }),
   });
 }
 
 export async function untamperSeal(sealId: string) {
   return apiFetch<{ status: string; seal_id: string }>(
-    `/api/voicenow/admin/untamper?seal_id=${sealId}`,
+    `/api/agentnow/admin/untamper?seal_id=${sealId}`,
     { method: "POST" },
   );
 }

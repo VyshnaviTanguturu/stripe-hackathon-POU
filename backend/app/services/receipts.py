@@ -77,7 +77,7 @@ def create_receipt_from_invoice(db: Session, invoice: Dict) -> Optional[Receipt]
         .all()
     )
 
-    total_minutes = sum(float(s.minutes) for s in seals)
+    total_tokens = sum(float(s.tokens) for s in seals)
     seal_hashes = [s.seal_hash for s in seals]
     root = merkle_root(seal_hashes) if seal_hashes else "0" * 64
 
@@ -86,8 +86,8 @@ def create_receipt_from_invoice(db: Session, invoice: Dict) -> Optional[Receipt]
     for s in seals:
         p = s.project
         if p not in by_project:
-            by_project[p] = {"minutes": 0, "seal_count": 0}
-        by_project[p]["minutes"] += float(s.minutes)
+            by_project[p] = {"tokens": 0, "seal_count": 0}
+        by_project[p]["tokens"] += float(s.tokens)
         by_project[p]["seal_count"] += 1
 
     amount_cents = invoice.get("amount_due", 0)
@@ -108,7 +108,7 @@ def create_receipt_from_invoice(db: Session, invoice: Dict) -> Optional[Receipt]
         payment_intent_id=invoice.get("payment_intent"),
         period_start=period_start,
         period_end=period_end,
-        minutes=Decimal(str(total_minutes)),
+        tokens=Decimal(str(total_tokens)),
         amount_cents=amount_cents,
         seal_count=len(seals),
         period_root=root,
@@ -118,7 +118,7 @@ def create_receipt_from_invoice(db: Session, invoice: Dict) -> Optional[Receipt]
     )
     db.add(receipt)
 
-    log_activity(db, "receipt", f"Receipt created for {buyer.name}: {total_minutes:.0f} min, ${amount_cents/100:.2f}",
+    log_activity(db, "receipt", f"Receipt created for {buyer.name}: {total_tokens:.0f} tokens, ${amount_cents/100:.2f}",
                  tenant_id=buyer.tenant_id, buyer_id=buyer.id, ref=receipt.id)
 
     db.commit()
@@ -126,11 +126,11 @@ def create_receipt_from_invoice(db: Session, invoice: Dict) -> Optional[Receipt]
     # Wire AI role 3: generate receipt summary (non-fatal)
     try:
         from app.services.ai import summarise_receipt
-        seals_map = {s.seal_id: {"seal_id": s.seal_id, "minutes": float(s.minutes), "project": s.project} for s in seals}
+        seals_map = {s.seal_id: {"seal_id": s.seal_id, "tokens": float(s.tokens), "project": s.project} for s in seals}
         receipt_data = {
             "period_start": period_start.isoformat(),
             "period_end": period_end.isoformat(),
-            "minutes": float(total_minutes),
+            "tokens": float(total_tokens),
             "amount_cents": amount_cents,
             "breakdown": by_project,
             "seal_count": len(seals),
@@ -171,7 +171,7 @@ def stamp_receipt(db: Session, receipt_id: str) -> Optional[Receipt]:
             "metadata": {
                 "pou_period_root": receipt.period_root,
                 "pou_seal_count": str(receipt.seal_count),
-                "pou_minutes": str(float(receipt.minutes)),
+                "pou_tokens": str(float(receipt.tokens)),
                 "pou_receipt_id": receipt.id,
             },
             "custom_fields": [

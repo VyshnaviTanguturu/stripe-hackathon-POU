@@ -9,7 +9,7 @@ import {
 import type { ScenarioContext } from "./scenarioActions";
 import {
   createBatch,
-  createJob,
+  createRun,
   fireRetryBug,
   runReconcile,
   fetchReconLatest,
@@ -299,10 +299,10 @@ const tamperDetection: ScenarioDefinition = {
   badge: { label: "Integrity", variant: "danger" },
   steps: [
     {
-      id: "td-job",
-      label: "Create a single job (5 min)",
+      id: "td-run",
+      label: "Create a single agent run",
       type: "action",
-      action: (ctx) => createJob(ctx),
+      action: (ctx) => createRun(ctx),
       assert: (r: any) => ({
         passed: !!r.seal_id,
         message: r.seal_id
@@ -313,10 +313,10 @@ const tamperDetection: ScenarioDefinition = {
     },
     {
       id: "td-tamper",
-      label: "Tamper seal (change to 50 min)",
-      description: "Modify VoiceNow's local copy to 50 minutes",
+      label: "Tamper seal (change to 50K tokens)",
+      description: "Modify AgentNow's local copy to 50000 tokens",
       type: "action",
-      action: (ctx) => tamperSeal(ctx.sealId as string, 50),
+      action: (ctx) => tamperSeal(ctx.sealId as string, 50000),
       assert: (r: any) => ({
         passed: r.status === "tampered",
         message: `Status: ${r.status}`,

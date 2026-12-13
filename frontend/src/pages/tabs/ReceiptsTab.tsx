@@ -1,7 +1,7 @@
 import { useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../../api/client";
-import { money, minutes as fmtMinutes } from "../../lib/format";
+import { money, tokens as fmtTokens } from "../../lib/format";
 import { Card } from "@/components/ui/card";
 import { HashDisplay } from "@/components/shared/HashDisplay";
 import { MonoId } from "@/components/shared/MonoId";
@@ -53,7 +53,7 @@ export default function ReceiptsTab() {
           <TableRow className="border-b border-dark-border">
             <TableHead>Receipt</TableHead>
             <TableHead>Period</TableHead>
-            <TableHead className="text-right">Minutes</TableHead>
+            <TableHead className="text-right">Tokens</TableHead>
             <TableHead className="text-right">Amount</TableHead>
             <TableHead>Seal root</TableHead>
             <TableHead>Stamped</TableHead>
@@ -71,7 +71,7 @@ export default function ReceiptsTab() {
                 {r.period_start} – {r.period_end}
               </TableCell>
               <TableCell className="text-right tabular-nums text-t-primary">
-                {fmtMinutes(r.minutes)}
+                {fmtTokens(r.tokens)}
               </TableCell>
               <TableCell className="text-right tabular-nums font-semibold text-t-primary">
                 {money(r.amount_cents)}

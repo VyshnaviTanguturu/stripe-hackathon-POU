@@ -4,7 +4,7 @@ import { cn } from "@/lib/cn";
 
 const labels: Record<string, string> = {
   m: "Dashboard",
-  voicenow: "VoiceNow",
+  agentnow: "AgentNow",
   linguaapi: "LinguaAPI",
   scribeai: "ScribeAI",
   c: "Customer",

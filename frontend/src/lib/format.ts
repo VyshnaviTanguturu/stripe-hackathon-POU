@@ -6,10 +6,13 @@ export function money(cents: number): string {
   }).format(cents / 100);
 }
 
-/** Format minutes, e.g. 10000 → "10,000 min" */
-export function minutes(val: number): string {
-  return `${new Intl.NumberFormat("en-US").format(val)} min`;
+/** Format 1K-token units to raw token count, e.g. 5 (units) → "5,000 tokens" */
+export function tokens(val: number): string {
+  return `${new Intl.NumberFormat("en-US").format(Math.round(val * 1000))} tokens`;
 }
+
+/** @deprecated Use tokens() instead */
+export const minutes = tokens;
 
 /** Format a date string to local short form */
 export function shortDate(iso: string): string {
